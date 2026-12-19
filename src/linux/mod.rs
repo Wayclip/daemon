@@ -126,7 +126,7 @@ impl DaemonCore {
 
         if MemoryManager::memlog_enabled() {
             let ring = self.engine.ring();
-            let health = self.engine.health();
+            let health = self.engine.get_health();
             let fps = self.current_session.user_settings.recording.video.fps.0 as f64;
             tokio::spawn(MemoryManager::run_memlog(Instant::now(), ring, health, fps));
         }
@@ -248,16 +248,13 @@ impl DaemonCore {
                         log::error!("service update failed: {e}");
                     }
                     if self.status == DaemonStatus::Active {
-                        self.track_health();
                         if self.recovery.pending() {
                             self.run_due_recovery().await;
-                        } else if self.engine.capture_degraded() {
-                            self.recovery.schedule(Problem::Degraded);
+                        } else if self.engine.get_health().has_failed() {
+                            self.recovery.schedule(Problem::Failed);
                         } else if self.engine.is_stalled(self.stall_limit()) {
                             log::warn!("no video frames for {}s", self.stall_limit().as_secs());
                             self.recovery.schedule(Problem::Stalled);
-                        } else if self.engine.dmabuf_retry_due() {
-                            self.retry_dmabuf().await;
                         }
                     }
                 }

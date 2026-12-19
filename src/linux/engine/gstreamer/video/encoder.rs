@@ -77,9 +77,11 @@ impl VideoEncoderFactory {
         bitrate: u32,
         gop: u32,
     ) -> Result<Element, WayclipError> {
-        let threads = std::thread::available_parallelism()
+        let threads = (std::thread::available_parallelism()
             .map(|n| n.get() as u32)
-            .unwrap_or(4);
+            .unwrap_or(4)
+            / 2)
+            .max(2);
 
         let properties = match codec {
             VideoCodec::H264(_) => vec![

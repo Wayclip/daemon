@@ -15,21 +15,10 @@ use crate::{
         },
         video::ring::RingBuffer,
     },
-    linux::engine::{
-        gstreamer::{CaptureMode, DaemonEngineGStreamer, video::nvidia::VideoNvidia},
-        pipewire::DaemonEnginePipewire,
-    },
+    linux::engine::{gstreamer::DaemonEngineGStreamer, pipewire::DaemonEnginePipewire},
 };
 
 const PORTAL_ATTEMPTS: u32 = 5;
-
-const DMABUF_RETRY_BACKOFF: [Duration; 4] = [
-    Duration::from_secs(120),
-    Duration::from_secs(600),
-    Duration::from_secs(1800),
-    Duration::from_secs(3600),
-];
-const AUTO_RETRY_DMABUF: bool = false;
 
 pub mod gstreamer;
 pub mod pipewire;
@@ -42,11 +31,10 @@ pub struct DaemonEngine {
     ring_buffer: Arc<Mutex<RingBuffer>>,
     pub watcher: Option<BusWatcher>,
     pub started_at: Option<Instant>,
-    /// we can track the current mode of capture and change it as time goes on
-    pub capture_mode: CaptureMode,
+    /// we will now only use a single capture mode. no more fallbacks. will be decided in user
+    /// settings.
+    // TODO: No health on DMA-related paths
     health: Arc<CaptureHealth>,
-    dmabuf_strikes: usize,
-    dmabuf_retry_at: Option<Instant>,
 }
 
 impl DaemonEngine {
@@ -58,11 +46,7 @@ impl DaemonEngine {
             ring_buffer: Arc::new(Mutex::new(RingBuffer::new(max_duration))),
             watcher: None,
             started_at: None,
-            // Decided in `setup`, once the codec is known.
-            capture_mode: CaptureMode::DmaBuf,
             health: Arc::new(CaptureHealth::default()),
-            dmabuf_strikes: 0,
-            dmabuf_retry_at: None,
         })
     }
 
@@ -90,6 +74,7 @@ impl DaemonEngine {
         user_settings: &UserSettings,
         sender: mpsc::Sender<CoreEvent>,
     ) -> Result<(), WayclipError> {
+        // TODO: Remove?
         let mut delay = Duration::from_secs(1);
         for attempt in 1..=PORTAL_ATTEMPTS {
             match self.pipewire_pipeline.setup_screncast().await {
@@ -106,19 +91,11 @@ impl DaemonEngine {
             }
         }
 
-        self.capture_mode =
-            if VideoNvidia::nvidia_cuda_enabled(&user_settings.recording.video.codec) {
-                CaptureMode::SystemMemory
-            } else {
-                CaptureMode::DmaBuf
-            };
-
         self.gstreamer_pipeline.setup_gstreamer(
             user_settings,
             &self.pipewire_pipeline.connection_data,
             &self.pipewire_pipeline.manager,
             Arc::clone(&self.ring_buffer),
-            self.capture_mode,
             Arc::clone(&self.health),
         )?;
 
@@ -130,11 +107,6 @@ impl DaemonEngine {
         Ok(())
     }
 
-    /// The guard has been dropping every frame for a while: the DMABuf path is dead
-    pub fn capture_degraded(&self) -> bool {
-        self.capture_mode == CaptureMode::DmaBuf && self.health.is_degraded()
-    }
-
     pub fn has_portal(&self) -> bool {
         self.pipewire_pipeline
             .connection_data
@@ -142,55 +114,24 @@ impl DaemonEngine {
             .is_ok()
     }
 
-    pub fn health(&self) -> Arc<CaptureHealth> {
+    pub fn get_health(&self) -> Arc<CaptureHealth> {
         Arc::clone(&self.health)
     }
 
-    pub fn video_flowing(&self) -> bool {
+    pub fn is_video_flowing(&self) -> bool {
         self.ring_buffer
             .lock()
             .video_last_instant
             .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
     }
 
-    pub async fn restart_pipeline(
-        &mut self,
-        user_settings: &UserSettings,
-        sender: mpsc::Sender<CoreEvent>,
-    ) -> Result<(), WayclipError> {
-        log::info!("rebuilding pipeline ({:?})", self.capture_mode);
-        self.rebuild_gstreamer(user_settings, sender).await
-    }
-
-    pub fn dmabuf_retry_due(&self) -> bool {
-        self.capture_mode == CaptureMode::SystemMemory
-            && self.dmabuf_retry_at.is_some_and(|at| Instant::now() >= at)
-    }
-
-    pub async fn downgrade_to_system_memory(
-        &mut self,
-        user_settings: &UserSettings,
-        sender: mpsc::Sender<CoreEvent>,
-        reason: &str,
-    ) -> Result<(), WayclipError> {
-        log::warn!("DMABuf capture unreliable ({reason}), falling back to system memory");
-        self.capture_mode = CaptureMode::SystemMemory;
-        self.dmabuf_strikes = (self.dmabuf_strikes + 1).min(DMABUF_RETRY_BACKOFF.len());
-        self.dmabuf_retry_at = AUTO_RETRY_DMABUF
-            .then(|| Instant::now() + DMABUF_RETRY_BACKOFF[self.dmabuf_strikes - 1]);
-        self.rebuild_gstreamer(user_settings, sender).await
-    }
-
-    pub async fn retry_dmabuf(
-        &mut self,
-        user_settings: &UserSettings,
-        sender: mpsc::Sender<CoreEvent>,
-    ) -> Result<(), WayclipError> {
-        log::info!("retrying DMABuf capture");
-        self.capture_mode = CaptureMode::DmaBuf;
-        self.dmabuf_retry_at = None;
-        self.rebuild_gstreamer(user_settings, sender).await
-    }
+    //pub async fn restart_pipeline(
+    //    &mut self,
+    //    user_settings: &UserSettings,
+    //    sender: mpsc::Sender<CoreEvent>,
+    //) -> Result<(), WayclipError> {
+    //    self.rebuild_gstreamer(user_settings, sender).await
+    //}
 
     async fn rebuild_gstreamer(
         &mut self,
@@ -221,7 +162,6 @@ impl DaemonEngine {
             &self.pipewire_pipeline.connection_data,
             &self.pipewire_pipeline.manager,
             Arc::clone(&self.ring_buffer),
-            self.capture_mode,
             Arc::clone(&self.health),
         )?;
         self.gstreamer_pipeline.start().await?;

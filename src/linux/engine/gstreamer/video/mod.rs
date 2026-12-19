@@ -4,7 +4,6 @@ use wayclip_core::{models::error::WayclipError, settings::UserSettings};
 
 use crate::common::gst::guard::CaptureHealth;
 use crate::linux::engine::gstreamer::video::encoder::VideoEncoderFactory;
-use crate::linux::engine::gstreamer::video::nvidia::VideoNvidia;
 use crate::linux::engine::gstreamer::video::parser::VideoParserFactory;
 use crate::linux::engine::gstreamer::video::preprocessor::VideoPreprocessFactory;
 use crate::linux::engine::gstreamer::{
@@ -24,7 +23,6 @@ pub mod preprocessor;
 pub struct VideoBranchBuilder<'a> {
     user_settings: &'a UserSettings,
     connection_data: &'a DaemonEngineConnectionData,
-    mode: CaptureMode,
     health: Arc<CaptureHealth>,
 }
 
@@ -32,47 +30,39 @@ impl<'a> VideoBranchBuilder<'a> {
     pub fn new(
         user_settings: &'a UserSettings,
         connection_data: &'a DaemonEngineConnectionData,
-        mode: CaptureMode,
         health: Arc<CaptureHealth>,
     ) -> Self {
         Self {
             user_settings,
             connection_data,
-            mode,
             health,
         }
     }
 
+    // SysMem + Software -> RAM + x264env
+    // SysMem + NVIDIA -> RAM + (UploadMethod) + nvh264enc (if UploadMethod not available -> error)
+    // DMABuf + Software -> We should possibly restrict?
+    // DMABuf + NVIDIA -> GPU + nvh264enc
     pub fn build(self) -> Result<Vec<Element>, WayclipError> {
         let (file_descriptor, node_id) = self.connection_data.extract_data()?;
-
-        // `cudaupload` cannot take DMABuf, so the CUDA path always needs system memory.
-        let mode = if VideoNvidia::nvidia_cuda_enabled(&self.user_settings.recording.video.codec) {
-            CaptureMode::SystemMemory
-        } else {
-            self.mode
-        };
 
         let pipewire_src = GStreamer::build_element(GStreamerElementType::VideoPipewireSrc {
             do_timestamp: DEFAULT_APPSRC_DO_TIMESTAMP,
             fd: file_descriptor,
             path: node_id.into(),
             keepalive_ms: 1000 / self.user_settings.recording.video.fps.0.max(1) as i32,
-            always_copy: mode == CaptureMode::SystemMemory,
+            // PipeWire already delivers CPU-mappable shared-memory buffers for
+            // SysMemory captures. Copying every frame in pipewiresrc is
+            // redundant; downstream elements only read the frame and release it.
+            always_copy: false,
         })?;
 
         let video_queue_1 = Self::build_queue()?;
-        let video_queue_2 = Self::build_queue()?;
-        // Although this is not really an audio queue, i just define audio queue as being queue with
-        // no parameters :)
-        // TODO: CHANGE
-        let video_queue_3 = GStreamer::build_element(GStreamerElementType::AudioQueue)?;
 
         let (mut elements, pre_encode_caps) = VideoPreprocessFactory::build(
             pipewire_src,
             video_queue_1,
             self.user_settings,
-            self.mode,
             self.health,
         )?;
 
@@ -81,7 +71,6 @@ impl<'a> VideoBranchBuilder<'a> {
             VideoParserFactory::build(&self.user_settings.recording.video.codec)?;
 
         elements.push(pre_encode_caps);
-        elements.push(video_queue_2);
         elements.push(encoder);
         elements.push(parser);
 
@@ -89,7 +78,6 @@ impl<'a> VideoBranchBuilder<'a> {
             elements.push(caps);
         }
 
-        elements.push(video_queue_3);
         Ok(elements)
 
         //self.pipeline.add_and_link(

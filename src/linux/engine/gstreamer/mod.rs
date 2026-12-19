@@ -8,6 +8,7 @@ use std::time::Instant;
 use wayclip_core::models::daemon::pipewire::PipewireManager;
 use wayclip_core::models::error::WayclipError;
 use wayclip_core::settings::UserSettings;
+use wayclip_core::settings::recording::CaptureMode;
 
 use crate::common::gst::app::GStreamerApp;
 use crate::common::gst::guard::CaptureHealth;
@@ -18,7 +19,6 @@ use crate::common::video::ring::{
 use crate::linux::engine::gstreamer::audio::AudioBranchBuilder;
 use crate::linux::engine::gstreamer::audio::device::AudioDeviceFactory;
 use crate::linux::engine::gstreamer::video::VideoBranchBuilder;
-use crate::linux::engine::gstreamer::video::nvidia::VideoNvidia;
 use crate::linux::engine::pipewire::DaemonEngineConnectionData;
 use wayclip_core::settings::recording::CodecType;
 
@@ -33,12 +33,6 @@ pub mod save;
 pub mod video;
 
 use crate::common::gst::pipeline::GStreamerPipeline;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CaptureMode {
-    DmaBuf,
-    SystemMemory,
-}
 
 pub type ParserFilter = (gstreamer::Element, Option<gstreamer::Element>);
 
@@ -67,26 +61,20 @@ impl DaemonEngineGStreamer {
         connection_data: &DaemonEngineConnectionData,
         manager: &PipewireManager,
         ring: Arc<Mutex<RingBuffer>>,
-        mode: CaptureMode,
         health: Arc<CaptureHealth>,
     ) -> Result<(), WayclipError> {
         if matches!(
             user_settings.recording.video.codec.get_backend(),
             CodecType::NVIDIA
-        ) && !VideoNvidia::nvidia_cuda_enabled(&user_settings.recording.video.codec)
+        )
+        //&& !VideoNvidia::nvidia_cuda_enabled(&user_settings.recording.video.codec)
         {
             let gl_display =
                 gstreamer_gl_egl::GLDisplayEGL::new()?.upcast::<gstreamer_gl::GLDisplay>();
             self.pipeline.bind_gl_display(&gl_display)?;
         }
 
-        self.setup_video(
-            user_settings,
-            connection_data,
-            Arc::clone(&ring),
-            mode,
-            health,
-        )?;
+        self.setup_video(user_settings, connection_data, Arc::clone(&ring), health)?;
         self.setup_audio(user_settings, manager, Arc::clone(&ring))?;
 
         Ok(())
@@ -109,11 +97,10 @@ impl DaemonEngineGStreamer {
         user_settings: &UserSettings,
         connection_data: &DaemonEngineConnectionData,
         ring: Arc<Mutex<RingBuffer>>,
-        mode: CaptureMode,
         health: Arc<CaptureHealth>,
     ) -> Result<(), WayclipError> {
         let video_branch =
-            VideoBranchBuilder::new(user_settings, connection_data, mode, health).build()?;
+            VideoBranchBuilder::new(user_settings, connection_data, health).build()?;
 
         self.pipeline
             .add_and_link(video_branch.iter().collect::<Vec<&Element>>().as_slice())?;

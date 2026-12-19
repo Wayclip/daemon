@@ -30,7 +30,6 @@ pub enum GStreamerElementType {
         time: u64,
         leaky: Cow<'static, str>,
     },
-    AudioQueue,
     AudioConvert,
     AudioResample,
     CapsFilter {
@@ -219,7 +218,6 @@ impl GStreamerElementType {
             ),
             Self::SaveVideoParser { parser } => GStreamerElement::new(parser.clone(), vec![]),
             Self::SaveAudioParser { parser } => GStreamerElement::new(parser.clone(), vec![]),
-            Self::AudioQueue => GStreamerElement::new("queue", vec![]),
             Self::FileSource { location } => GStreamerElement::new(
                 "filesrc",
                 vec![GStreamerElementProperty::new(

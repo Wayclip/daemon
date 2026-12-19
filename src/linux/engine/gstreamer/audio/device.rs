@@ -131,8 +131,6 @@ impl AudioDeviceFactory {
             sink: audio_node_type == PipewireNodeType::Sink,
         })?;
 
-        let queue = GStreamer::build_element(GStreamerElementType::AudioQueue)?;
-
         let caps = GStreamer::build_caps(GStreamerCapsType::AudioXRaw {
             rate: Some(user_settings.recording.audio.sample_rate_hz.0 as i32),
             channels: DEFAULT_AUDIO_CHANNELS,
@@ -149,7 +147,6 @@ impl AudioDeviceFactory {
 
         pipeline.add_and_link(&[
             &pipewire_src,
-            &queue,
             &audioconvert,
             &audioresample,
             &caps_filter,

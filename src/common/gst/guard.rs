@@ -9,9 +9,11 @@ use std::sync::{
     atomic::{AtomicU32, AtomicU64, Ordering},
 };
 
-const DEGRADED_AFTER_CONSECUTIVE_DROPS: u32 = 30;
+// TODO: possibly move this up into the config?
+const FAILED_AFTER_CONSECUTIVE_DROPS: u32 = 20;
 
-/// So we we know whats happening in our pipeline
+/// Track the number of dropped frames in a row, as well as total. We will use this to know when to
+/// fail the pipeline
 #[derive(Default, Debug)]
 pub struct CaptureHealth {
     consecutive_dropped: AtomicU32,
@@ -19,50 +21,59 @@ pub struct CaptureHealth {
 }
 
 impl CaptureHealth {
-    pub fn is_degraded(&self) -> bool {
-        self.consecutive_dropped.load(Ordering::Relaxed) >= DEGRADED_AFTER_CONSECUTIVE_DROPS
+    /// Check if the consecutive frame drop is above the set threshold.
+    pub fn has_failed(&self) -> bool {
+        self.consecutive_dropped.load(Ordering::Relaxed) >= FAILED_AFTER_CONSECUTIVE_DROPS
     }
 
+    /// Get the total dropped frames
+    /// TODO: WHY?
     pub fn total_dropped(&self) -> u64 {
         self.total_dropped.load(Ordering::Relaxed)
     }
 
+    /// Reset the consecutive count to 0
     pub fn reset(&self) {
         self.consecutive_dropped.store(0, Ordering::Relaxed);
     }
 
-    fn good(&self) {
+    /// We return this when we encounter a healthy frame
+    fn good(&self) -> PadProbeReturn {
         if self.consecutive_dropped.load(Ordering::Relaxed) != 0 {
             self.consecutive_dropped.store(0, Ordering::Relaxed);
         }
+        PadProbeReturn::Ok
     }
+    /// We return this when we encounter a bad frame
 
-    fn bad(&self) {
+    fn bad(&self) -> PadProbeReturn {
         self.consecutive_dropped.fetch_add(1, Ordering::Relaxed);
         self.total_dropped.fetch_add(1, Ordering::Relaxed);
+        PadProbeReturn::Drop
     }
 }
 
+/// We will be checking any incoming frame against this format
 #[derive(Clone, Copy, Default)]
-struct Expected {
+struct ExpectedFrame {
     format: Option<VideoFormat>,
     width: u32,
     height: u32,
+    // keep as bool, comparisons are easier down the line
     dmabuf: bool,
 }
 
-/// Basically, this is to fifnd faulty frames and drop them instead of causing a fatal error.
+/// Basically, this is to find faulty frames and drop them instead of causing a fatal error.
 pub struct VideoBufferGuard;
 
 impl VideoBufferGuard {
     pub fn attach(element: &Element, health: Arc<CaptureHealth>) {
+        // only video sources
         let Some(pad) = element.static_pad("sink") else {
-            log::warn!("guard: {} has no sink pad, not guarding", element.name());
             return;
         };
 
-        let expected: Arc<Mutex<Expected>> = Arc::new(Mutex::new(Expected::default()));
-
+        let expected: Arc<Mutex<ExpectedFrame>> = Arc::new(Mutex::new(ExpectedFrame::default()));
         pad.add_probe(
             PadProbeType::BUFFER | PadProbeType::EVENT_DOWNSTREAM,
             move |_, info| match &info.data {
@@ -78,33 +89,23 @@ impl VideoBufferGuard {
                     let meta = buffer.meta::<gst_video::VideoMeta>();
 
                     let corrupt = buffer.flags().contains(BufferFlags::CORRUPTED) || n_mem == 0;
-
                     let not_dmabuf =
                         want.dmabuf && n_mem > 0 && !buffer.peek_memory(0).is_type("dmabuf");
 
                     let mut mismatch = false;
                     let mut too_many_mem = false;
                     if let Some(meta) = meta.as_ref() {
-                        mismatch = want
-                            .format
-                            .is_some_and(|f| meta.format() != f && meta.format() != VideoFormat::DmaDrm)
-                            || (want.width != 0 && meta.width() < want.width)
+                        mismatch = want.format.is_some_and(|f| {
+                            meta.format() != f && meta.format() != VideoFormat::DmaDrm
+                        }) || (want.width != 0 && meta.width() < want.width)
                             || (want.height != 0 && meta.height() < want.height);
                         too_many_mem = (n_mem as u32) > meta.n_planes();
                     }
 
                     if corrupt || not_dmabuf || mismatch || too_many_mem {
-                        if health.total_dropped() % 60 == 0 {
-                            log::warn!(
-                                "dropping bad capture buffer. corrupt={corrupt} not_dmabuf={not_dmabuf} meta_mismatch={mismatch} too_many_mem={too_many_mem} total dropped={}",
-                                health.total_dropped() + 1
-                            );
-                        }
-                        health.bad();
-                        PadProbeReturn::Drop
+                        health.bad()
                     } else {
-                        health.good();
-                        PadProbeReturn::Ok
+                        health.good()
                     }
                 }
                 _ => PadProbeReturn::Ok,
@@ -112,7 +113,7 @@ impl VideoBufferGuard {
         );
     }
 
-    fn expected_from(caps: &gst::CapsRef) -> Expected {
+    fn expected_from(caps: &gst::CapsRef) -> ExpectedFrame {
         let dmabuf = caps
             .features(0)
             .is_some_and(|f| f.contains("memory:DMABuf"));
@@ -126,7 +127,7 @@ impl VideoBufferGuard {
             })
             .unwrap_or((0, 0));
 
-        Expected {
+        ExpectedFrame {
             format: Self::format_of(caps),
             width,
             height,
@@ -135,12 +136,11 @@ impl VideoBufferGuard {
     }
 
     fn format_of(caps: &gst::CapsRef) -> Option<VideoFormat> {
-        let is_drm = caps
+        if caps
             .structure(0)?
             .get::<&str>("format")
-            .is_ok_and(|f| f == "DMA_DRM");
-
-        if is_drm {
+            .is_ok_and(|f| f == "DMA_DRM")
+        {
             VideoInfoDmaDrm::from_caps(caps)
                 .ok()?
                 .to_video_info()

@@ -34,6 +34,7 @@ fn main() -> std::process::ExitCode {
         std::env::set_var("GST_GL_PLATFORM", "egl");
         std::env::set_var("GST_GL_WINDOW", "surfaceless");
     }
+    MemoryManager::restrict_egl_vendors_for_nvidia();
 
     // the driver caps how much an OpenGL process may
     // hold in a reuse pool, and without this NVENC can fail with NV_ENC_ERR_OUT_OF_MEMORY on a

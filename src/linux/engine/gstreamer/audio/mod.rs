@@ -43,11 +43,9 @@ impl<'a> AudioBranchBuilder<'a> {
         )
         .build_element()?;
 
-        let queue = GStreamer::build_element(GStreamerElementType::AudioQueue)?;
-
         Ok((
             mix.clone(),
-            vec![mix, convert, caps_filter, encoder, parser, queue],
+            vec![mix, convert, caps_filter, encoder, parser],
         ))
     }
 }

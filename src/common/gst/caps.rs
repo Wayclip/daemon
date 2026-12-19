@@ -4,23 +4,13 @@ use gstreamer::{
 };
 use std::borrow::Cow;
 use strum_macros::Display;
+use wayclip_core::settings::recording::VideoMemoryType;
 
 // --- Caps ---
 
 #[derive(Clone, Debug, Display)]
-pub enum VideoXRawMemory {
-    #[strum(serialize = "memory:DMABuf")]
-    DMABuf,
-    #[strum(serialize = "memory:GLMemory")]
-    GLMemory,
-    #[strum(serialize = "memory:CUDAMemory")]
-    CUDAMemory,
-    #[strum(serialize = "memory:VAMemory")]
-    VAMemory,
-}
-
-#[derive(Clone, Debug, Display)]
 pub enum VideoXRawFormat {
+    RGB,
     NV12,
     I420,
 }
@@ -32,7 +22,7 @@ pub enum GStreamerCapsType {
         height: Option<i32>,
         framerate: Option<Fraction>,
         format: Option<VideoXRawFormat>,
-        memory: Option<VideoXRawMemory>,
+        memory: Option<VideoMemoryType>,
     },
     AudioXRaw {
         rate: Option<i32>,
