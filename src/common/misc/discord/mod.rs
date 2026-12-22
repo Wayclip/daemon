@@ -150,7 +150,7 @@ impl DiscordPresenceManager {
 
                                 if let Some(g) = current_session.game.clone() {
                                     let mut assets = Assets::new();
-                                    if let Some(icon) = g.icon_url.clone() {
+                                    if let Some(icon) = g.icon_url() {
                                         assets = assets
                                             .large_image(icon)
                                             .small_image("wayclip-logo")
@@ -191,7 +191,7 @@ impl DiscordPresenceManager {
 
                                 if let Some(g) = current_session.game.clone() {
                                     let mut assets = Assets::new();
-                                    if let Some(icon) = g.icon_url.clone() {
+                                    if let Some(icon) = g.icon_url() {
                                         assets = assets
                                             .large_image(icon)
                                             .small_image("wayclip-logo")

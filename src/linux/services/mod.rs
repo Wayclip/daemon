@@ -41,7 +41,9 @@ impl DaemonServices {
         cancel_token: CancellationToken,
     ) -> Result<Self, WayclipError> {
         let discovery = match user_settings.game_discovery.enabled {
-            true => Some(Discovery::new()?),
+            true => Some(Discovery::new(Duration::from_secs(
+                user_settings.game_discovery.poll_interval_s.max(1),
+            ))),
             false => None,
         };
 
@@ -77,13 +79,12 @@ impl DaemonServices {
     pub fn update(&mut self, current_session: &mut CurrentSession) -> Result<(), WayclipError> {
         let mut session_changed = false;
 
-        if let Some(ref mut disc) = self.discovery
-            && let Some(new_game) = disc.poll_changed()
-        {
-            log::info!("Game changed to: {:?}", new_game.as_ref().map(|g| &g.name));
-
-            current_session.tick(new_game, None);
-            session_changed = true;
+        if let Some(ref mut disc) = self.discovery {
+            if let Some(new_game) = disc.poll_changed() {
+                log::info!("Game changed to: {:?}", new_game.as_ref().map(|g| &g.name));
+                current_session.tick(new_game, None);
+                session_changed = true;
+            }
         }
 
         let is_recently_saved = current_session
