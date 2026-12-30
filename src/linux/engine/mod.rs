@@ -107,22 +107,8 @@ impl DaemonEngine {
         Ok(())
     }
 
-    pub fn has_portal(&self) -> bool {
-        self.pipewire_pipeline
-            .connection_data
-            .extract_data()
-            .is_ok()
-    }
-
     pub fn get_health(&self) -> Arc<CaptureHealth> {
         Arc::clone(&self.health)
-    }
-
-    pub fn is_video_flowing(&self) -> bool {
-        self.ring_buffer
-            .lock()
-            .video_last_instant
-            .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
     }
 
     //pub async fn restart_pipeline(
@@ -133,43 +119,43 @@ impl DaemonEngine {
     //    self.rebuild_gstreamer(user_settings, sender).await
     //}
 
-    async fn rebuild_gstreamer(
-        &mut self,
-        user_settings: &UserSettings,
-        sender: mpsc::Sender<CoreEvent>,
-    ) -> Result<(), WayclipError> {
-        self.started_at = None;
-        self.stop_watcher();
+    //async fn rebuild_gstreamer(
+    //    &mut self,
+    //    user_settings: &UserSettings,
+    //    sender: mpsc::Sender<CoreEvent>,
+    //) -> Result<(), WayclipError> {
+    //    self.started_at = None;
+    //    self.stop_watcher();
 
-        let old = self.gstreamer_pipeline.pipeline.clone();
-        match tokio::task::spawn_blocking(move || old.set_state(::gstreamer::State::Null)).await {
-            Ok(Err(e)) => log::warn!("old pipeline NULL failed: {e}"),
-            Err(e) => log::warn!("NULL task failed: {e}"),
-            Ok(Ok(())) => {}
-        }
+    //    let old = self.gstreamer_pipeline.pipeline.clone();
+    //    match tokio::task::spawn_blocking(move || old.set_state(::gstreamer::State::Null)).await {
+    //        Ok(Err(e)) => log::warn!("old pipeline NULL failed: {e}"),
+    //        Err(e) => log::warn!("NULL task failed: {e}"),
+    //        Ok(Ok(())) => {}
+    //    }
 
-        {
-            let mut ring = self.ring_buffer.lock();
-            ring.begin_resync();
-            ring.video_last_instant = None;
-            ring.audio_last_instant = None;
-        }
-        self.health.reset();
+    //    {
+    //        let mut ring = self.ring_buffer.lock();
+    //        ring.begin_resync();
+    //        ring.video_last_instant = None;
+    //        ring.audio_last_instant = None;
+    //    }
+    //    self.health.reset();
 
-        self.gstreamer_pipeline = DaemonEngineGStreamer::new()?;
-        self.gstreamer_pipeline.setup_gstreamer(
-            user_settings,
-            &self.pipewire_pipeline.connection_data,
-            &self.pipewire_pipeline.manager,
-            Arc::clone(&self.ring_buffer),
-            Arc::clone(&self.health),
-        )?;
-        self.gstreamer_pipeline.start().await?;
+    //    self.gstreamer_pipeline = DaemonEngineGStreamer::new()?;
+    //    self.gstreamer_pipeline.setup_gstreamer(
+    //        user_settings,
+    //        &self.pipewire_pipeline.connection_data,
+    //        &self.pipewire_pipeline.manager,
+    //        Arc::clone(&self.ring_buffer),
+    //        Arc::clone(&self.health),
+    //    )?;
+    //    self.gstreamer_pipeline.start().await?;
 
-        self.watch(sender)?;
-        self.started_at = Some(Instant::now());
-        Ok(())
-    }
+    //    self.watch(sender)?;
+    //    self.started_at = Some(Instant::now());
+    //    Ok(())
+    //}
 
     pub fn is_stalled(&self, limit: Duration) -> bool {
         let Some(started) = self.started_at else {
@@ -215,31 +201,31 @@ impl DaemonEngine {
         self.setup(user_settings, sender).await
     }
 
-    pub async fn retry(&mut self, sender: mpsc::Sender<CoreEvent>) -> Result<(), WayclipError> {
-        self.started_at = None;
-        self.stop_watcher();
-        {
-            let mut ring = self.ring_buffer.lock();
-            ring.begin_resync();
-            ring.video_last_instant = None;
-            ring.audio_last_instant = None;
-        }
-        self.health.reset();
+    //pub async fn retry(&mut self, sender: mpsc::Sender<CoreEvent>) -> Result<(), WayclipError> {
+    //    self.started_at = None;
+    //    self.stop_watcher();
+    //    {
+    //        let mut ring = self.ring_buffer.lock();
+    //        ring.begin_resync();
+    //        ring.video_last_instant = None;
+    //        ring.audio_last_instant = None;
+    //    }
+    //    self.health.reset();
 
-        let p = self.gstreamer_pipeline.pipeline.clone();
-        if let Ok(Err(e)) | Err(e) =
-            tokio::task::spawn_blocking(move || p.set_state(::gstreamer::State::Null))
-                .await
-                .map_err(|e| WayclipError::Validation(e.to_string().into()))
-        {
-            log::warn!("pipeline NULL before retry failed: {e}");
-        }
+    //    let p = self.gstreamer_pipeline.pipeline.clone();
+    //    if let Ok(Err(e)) | Err(e) =
+    //        tokio::task::spawn_blocking(move || p.set_state(::gstreamer::State::Null))
+    //            .await
+    //            .map_err(|e| WayclipError::Validation(e.to_string().into()))
+    //    {
+    //        log::warn!("pipeline NULL before retry failed: {e}");
+    //    }
 
-        self.watch(sender)?;
-        self.gstreamer_pipeline.start().await?;
-        self.started_at = Some(Instant::now());
-        Ok(())
-    }
+    //    self.watch(sender)?;
+    //    self.gstreamer_pipeline.start().await?;
+    //    self.started_at = Some(Instant::now());
+    //    Ok(())
+    //}
 
     fn watch(&mut self, sender: mpsc::Sender<CoreEvent>) -> Result<(), WayclipError> {
         self.watcher = Some(self.gstreamer_pipeline.pipeline.spawn_watcher(sender)?);

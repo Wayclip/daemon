@@ -11,7 +11,7 @@ use wayclip_core::{
 
 use crate::{
     common::video::{SaveManager, preview::PreviewManager, ring::RingBuffer},
-    linux::session::CurrentSession,
+    linux::{memory, session::CurrentSession},
 };
 
 pub struct SaveDone {
@@ -127,49 +127,42 @@ impl SavePipelineFactory {
             .0
             .join(format!("{stem}.json"));
 
-        let clip_path_for_remux = clip_output_path.clone();
-        let preview_path_for_remux = preview_output_path.clone();
-        let format_for_remux = user_settings.output.video_format.clone();
+        let clip_path_for_save = clip_output_path.clone();
+        let format_for_save = user_settings.output.video_format.clone();
 
-        // Yes okay i have a stroke reading this aswell
-        let handle = tokio::task::spawn_blocking(move || -> Result<(), WayclipError> {
-            // Apparently if ur using ::default, you may not even initialise it.
-            SaveManager::save_clip(saved_data, format_for_remux, &clip_path_for_remux)?;
-
-            std::thread::spawn(move || {
-                match PreviewManager::generate_preview(
-                    clip_path_for_remux.as_ref(),
-                    preview_path_for_remux.as_ref(),
-                ) {
-                    Err(e) => log::error!("Could not generate preview {e}"),
-                    Ok(_) => log::info!("Preview successfully generated"),
-                };
-            });
-
+        tokio::task::spawn_blocking(move || -> Result<(), WayclipError> {
+            SaveManager::save_clip(saved_data, format_for_save, &clip_path_for_save)?;
+            memory::trim();
             Ok(())
+        })
+        .await
+        .map_err(|e| WayclipError::Validation(e.to_string().into()))??;
+
+        let preview_input_path = clip_output_path.clone();
+        let preview_output_path_clone = preview_output_path.clone();
+        tokio::task::spawn_blocking(move || {
+            match PreviewManager::generate_preview(
+                preview_input_path.as_ref(),
+                preview_output_path_clone.as_ref(),
+            ) {
+                Err(e) => log::error!("Could not generate preview {e}"),
+                Ok(_) => log::debug!("Preview successfully generated"),
+            };
+            memory::trim();
         });
 
-        async {
-            handle
-                .await
-                .map_err(|e| WayclipError::Validation(e.to_string().into()))??;
-
-            LocalClip::new(
-                &stem,
-                user_settings.output.video_format.clone(),
-                clip_output_path,
-                preview_output_path,
-                metadata_output_path,
-                current_session.game.clone(),
-                Some(duration.mseconds()),
-                user_settings.recording.video.bitrate_kbps.clone(),
-                user_settings.recording.video.resolution.clone(),
-                user_settings.recording.video.fps.clone(),
-            )
-            .await?;
-
-            Ok::<(), WayclipError>(())
-        }
+        LocalClip::new(
+            &stem,
+            user_settings.output.video_format.clone(),
+            clip_output_path,
+            preview_output_path,
+            metadata_output_path,
+            current_session.game.clone(),
+            Some(duration.mseconds()),
+            user_settings.recording.video.bitrate_kbps.clone(),
+            user_settings.recording.video.resolution.clone(),
+            user_settings.recording.video.fps.clone(),
+        )
         .await?;
 
         Ok(stem)

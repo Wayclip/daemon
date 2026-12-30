@@ -4,8 +4,9 @@ use crate::common::gst::{
 use gstreamer::{
     ClockTime, PadProbeData, PadProbeReturn, PadProbeType,
     event::Eos,
-    prelude::{ElementExt, ElementExtManual, PadExt, PadExtManual},
+    prelude::{ElementExt, ElementExtManual, ObjectExt, PadExt, PadExtManual},
 };
+use gstreamer::{Rank, prelude::PluginFeatureExtManual};
 use std::{
     fs::{self, create_dir_all},
     path::Path,
@@ -43,6 +44,10 @@ impl PreviewManager {
         gstreamer::init().ok();
         Self::require_element("x264enc", "Install the GStreamer 'ugly' plugins")?;
 
+        if let Some(feature) = gstreamer::Registry::get().lookup_feature("openh264dec") {
+            feature.set_rank(Rank::PRIMARY + 40);
+        }
+
         // Make sure the parent directories exist
         if let Some(parent) = output_path.parent() {
             create_dir_all(parent)?;
@@ -68,6 +73,8 @@ impl PreviewManager {
 
         // dynamically stream data & convert color space (#1)
         let decode_bin = GStreamer::build_element(GStreamerElementType::DecodeBin)?;
+        decode_bin.set_property("max-size-buffers", 2u32);
+        decode_bin.set_property("max-size-bytes", 12_000_000u32);
         let video_convert_1 = GStreamer::build_element(GStreamerElementType::VideoConvert)?;
 
         // scale the video & convert color space (#2)
@@ -87,6 +94,7 @@ impl PreviewManager {
         // The X264 encoder and H264 parser with fast presets translate and format vidoe to correct
         // tpye
         let encoder = GStreamer::build_element(GStreamerElementType::X264Enc)?;
+        encoder.set_property("threads", 4u32);
         let parser = GStreamer::build_element(GStreamerElementType::H264Parse)?;
 
         // easier and safer

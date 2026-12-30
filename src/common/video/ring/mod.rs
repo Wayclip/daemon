@@ -1,10 +1,7 @@
 use crate::common::video::ring::data::{EncodedFrame, SaveData};
 use gstreamer::ClockTime;
-use std::{
-    collections::VecDeque,
-    io::{self, IsTerminal, Write},
-    time::Instant,
-};
+use std::collections::VecDeque;
+use std::time::Instant;
 use wayclip_core::models::error::WayclipError;
 
 pub mod data;
@@ -91,66 +88,13 @@ impl RingBuffer {
         self.video_frames_received += 1;
         self.total_buffer_bytes += frame.payload.size();
 
-        // A debug line tool allowing us to visually see all the info in real-time
-        #[cfg(debug_assertions)]
-        self.debug_line(&frame);
-
         // Now, we can call the method to push into VecDeque & then evict_old_frames which checks
         // every frame using timestamps
         self.video_frames.push_back(frame);
         self.evict_old_frames()
     }
 
-    // We can use terminal technique to always print to same line
-    fn debug_line(&self, frame: &EncodedFrame) {
-        if !io::stderr().is_terminal() {
-            return;
-        }
-
-        // Get resolution string
-        let res = self.resolution_str();
-        // Calculate the total ring buffer size in MB
-        let total_mb = self.total_buffer_bytes as f64 / (1000.0 * 1000.0);
-
-        // FWe can get the duration, and how much we have used up
-        let buf_dur = self.buffer_duration(&self.video_frames);
-        let buf_s = buf_dur.mseconds() as f64 / 1000.0;
-        let max_s = self.max_duration.mseconds() as f64 / 1000.0;
-
-        let elapsed_s = self
-            .video_start_instant
-            .map(|t| t.elapsed().as_secs_f64())
-            .unwrap_or(0.0);
-        let avg_fps = if elapsed_s > 0.0 {
-            self.video_frames_received as f64 / elapsed_s
-        } else {
-            0.0
-        };
-
-        // AV drift can show how unsynced our audio and vidoe is
-        let av_drift = self.calculate_av_drift_str();
-        // also add in a tag if the frame recieved is a keyframe
-        let kf_tag = if frame.is_keyframe { "[KEY]" } else { "     " };
-        let size_kb = frame.payload.size() as f64 / 1000.0;
-
-        // write to same line
-        eprint!(
-            "\r{:<9} | Buf: {:>4.1}/{:>4.1}s ({:>5.1} MB | V:{:<4} A:{:<4}) | {:>4.1} fps | A/V: {:>7} | In: {} {:>5.1} KB\x1b[K",
-            res,
-            buf_s,
-            max_s,
-            total_mb,
-            self.video_frames.len(),
-            self.audio_frames.len(),
-            avg_fps,
-            av_drift,
-            kf_tag,
-            size_kb
-        );
-        let _ = io::stderr().flush();
-    }
-
-    // Same method as for video, but instead we are handing auido frames. Both call same
+    // Same method as for audio, but instead we are handing auido frames. Both call same
     // evict_old_frames method
     pub fn push_audio_frame(&mut self, frame: EncodedFrame) -> Result<(), WayclipError> {
         if self.audio_first_pts.is_none() {
@@ -422,39 +366,7 @@ impl RingBuffer {
         self.total_buffer_bytes = 0;
     }
 
-    fn buffer_duration(&self, frames: &VecDeque<EncodedFrame>) -> ClockTime {
-        match (frames.front(), frames.back()) {
-            (Some(front), Some(back)) => back.pts.saturating_sub(front.pts),
-            _ => ClockTime::ZERO,
-        }
-    }
 
-    // Get the captured resolution (not the one stored in settings)
-    fn resolution_str(&self) -> String {
-        self.video_caps
-            .as_ref()
-            .and_then(|caps| {
-                let s = caps.structure(0)?;
-                let w = s.get::<i32>("width").ok()?;
-                let h = s.get::<i32>("height").ok()?;
-                Some(format!("{}x{}", w, h))
-            })
-            .unwrap_or_else(|| "?x?".to_string())
-    }
-
-    fn calculate_av_drift_str(&self) -> String {
-        match (self.video_frames.back(), self.audio_frames.back()) {
-            (Some(v), Some(a)) => {
-                let (v_pts, a_pts) = (v.pts, a.pts);
-                if a_pts >= v_pts {
-                    format!("+{}ms", (a_pts.saturating_sub(v_pts)).mseconds())
-                } else {
-                    format!("-{}ms", (v_pts.saturating_sub(a_pts)).mseconds())
-                }
-            }
-            _ => "syncing".to_string(),
-        }
-    }
 
     fn reset(&mut self) {
         self.video_frames.clear();

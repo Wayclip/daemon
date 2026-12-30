@@ -7,7 +7,7 @@ use crate::linux::engine::gstreamer::video::encoder::VideoEncoderFactory;
 use crate::linux::engine::gstreamer::video::parser::VideoParserFactory;
 use crate::linux::engine::gstreamer::video::preprocessor::VideoPreprocessFactory;
 use crate::linux::engine::gstreamer::{
-    CaptureMode, DEFAULT_GST_LEAKY_DOWNSTREAM, DEFAULT_MAX_SIZE_BUFFER, DEFAULT_MAX_SIZE_BYTES,
+    DEFAULT_GST_LEAKY_DOWNSTREAM, DEFAULT_MAX_SIZE_BUFFER, DEFAULT_MAX_SIZE_BYTES,
     DEFAULT_MAX_SIZE_TIME_NS,
 };
 use crate::{

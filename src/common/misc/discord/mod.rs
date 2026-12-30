@@ -61,7 +61,7 @@ impl DiscordPresenceManager {
             let mut c = DiscordIpcClient::new(WAYCLIP_DISCORD_CLIENT_ID);
             match c.connect() {
                 Ok(()) => {
-                    log::debug!("Connected to Discord IPC");
+                    log::info!("Connected to Discord IPC");
                     *client = Some(c);
                     *logged_disconnected = false;
                 }

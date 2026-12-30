@@ -38,6 +38,7 @@ parking_lot = "0.12.5"
 sd-notify = "0.5.0"
 serde = "1.0.228"
 serde_json = "1.0.150"
+strum = "0.28.0"
 strum_macros = "0.28.0"
 sysinfo = "0.39.3"
 tokio = { version = "1.52.3", features = ["full"] }

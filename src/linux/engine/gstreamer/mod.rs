@@ -226,6 +226,7 @@ impl DaemonEngineGStreamer {
                         raw_pts.mseconds(),
                         segment_shift_ns / 1_000_000
                     );
+                    log::info!("Video OK")
                 }
 
                 if ring.audio_first_pts.is_none()
@@ -239,6 +240,7 @@ impl DaemonEngineGStreamer {
                         raw_pts.mseconds(),
                         segment_shift_ns / 1_000_000
                     );
+                    log::info!("Audio OK")
                 }
 
                 let total_shift_ns = pts.nseconds() as i64 - raw_pts.nseconds() as i64;

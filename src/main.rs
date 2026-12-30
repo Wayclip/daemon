@@ -2,15 +2,18 @@ use mimalloc::MiMalloc;
 use std::io::IsTerminal;
 use std::io::Write;
 use std::process::ExitCode;
-use std::time::Duration;
-use wayclip_daemon::linux::memory::MemoryManager;
-use wayclip_daemon::linux::session::env::SessionVariable;
+use wayclip_daemon::linux::memory;
 
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 
+const GLOBAL_HOTKEY_APP_ID: &'static str = "com.wayclip.daemon";
+const GST_GL_PLATFORM: &'static str = "egl";
+const GST_GL_WINDOW: &'static str = "surfaceless";
+
 fn main() -> std::process::ExitCode {
-    match std::io::stderr().is_terminal() {
+    // fancy logging
+    match std::io::stderr().is_terminal() && log::log_enabled!(log::Level::Debug) {
         true => env_logger::Builder::from_default_env()
             .filter_module("discord_rich_presence", log::LevelFilter::Off)
             .format(|buf, record| {
@@ -28,20 +31,15 @@ fn main() -> std::process::ExitCode {
         false => env_logger::init(),
     }
 
-    MemoryManager::tune_allocator();
+    // memory voodoo and variable setting
+    memory::init();
     unsafe {
-        std::env::set_var("GLOBAL_HOTKEY_APP_ID", "com.wayclip.daemon");
-        std::env::set_var("GST_GL_PLATFORM", "egl");
-        std::env::set_var("GST_GL_WINDOW", "surfaceless");
+        std::env::set_var("GLOBAL_HOTKEY_APP_ID", GLOBAL_HOTKEY_APP_ID);
+        std::env::set_var("GST_GL_PLATFORM", GST_GL_PLATFORM);
+        std::env::set_var("GST_GL_WINDOW", GST_GL_WINDOW);
     }
-    MemoryManager::restrict_egl_vendors_for_nvidia();
 
-    // the driver caps how much an OpenGL process may
-    // hold in a reuse pool, and without this NVENC can fail with NV_ENC_ERR_OUT_OF_MEMORY on a
-    // card that a game is already using
-    if let Err(e) = MemoryManager::reserve_video_memory() {
-        log::warn!("Could not apply the NVIDIA video memory profile: {e}");
-    }
+    // actual daemon launching
     let rt = match tokio::runtime::Runtime::new() {
         Ok(rt) => rt,
         Err(e) => {
@@ -50,7 +48,6 @@ fn main() -> std::process::ExitCode {
         }
     };
     let code = rt.block_on(async {
-        SessionVariable::wait_for_session(Duration::from_secs(15)).await;
         let mut core = match wayclip_daemon::linux::DaemonCore::new() {
             Ok(c) => c,
             Err(e) => {

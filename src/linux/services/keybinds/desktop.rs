@@ -1,26 +1,103 @@
-use crate::linux::ipc::commands::IpcCommand;
-use log::info;
+use crate::linux::ipc::commands::{IpcCommand, IpcCommandKind};
+use crate::linux::session::env::{VARIABLES, Vars};
+use std::str::FromStr;
 use std::thread::JoinHandle;
-use std::{env, process::Command, time::Duration};
+use std::{process::Command, time::Duration};
 use tokio::{runtime::Handle, sync::mpsc, sync::oneshot};
 use tokio_util::sync::CancellationToken;
-use wayclip_core::models::daemon::{
-    DEFAULT_DBUS_INTERFACE as IFACE, DEFAULT_DBUS_SERVICE as SVC, DEFAULT_INTERFACE_PATH as PATH,
-};
 use wayclip_core::models::error::WayclipError;
 use wayclip_core::models::input::keyboard::WayclipKeyCombo;
 use wayclip_global_hotkey::GlobalHotKeyEvent;
 use wayclip_global_hotkey::HotKeyState;
 use wayclip_global_hotkey::{GlobalHotKeyManager, hotkey::HotKey};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+// TODO: Or perhaps we keep the Unknown so it doesnt fail?
+// TODO: Perhaps move this to some different place?
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DesktopEnvironmentType {
     Hyprland,
     Gnome,
     Sway,
     Kde,
-    #[default]
-    Unknown,
+}
+
+impl FromStr for DesktopEnvironmentType {
+    type Err = WayclipError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s.trim() {
+            d if d.contains("hyprland") => Self::Hyprland,
+            d if d.contains("gnome") => Self::Gnome,
+            d if d.contains("sway") => Self::Sway,
+            d if d.contains("kde") || d.contains("plasma") => Self::Kde,
+            _ => return Err(WayclipError::Validation("Invalid desktop".into())),
+        })
+    }
+}
+
+impl DesktopEnvironmentType {
+    pub fn get_concat(&self) -> &'static str {
+        match self {
+            Self::Hyprland => " + ",
+            _ => "+",
+        }
+    }
+
+    pub fn get_call(&self) -> String {
+        IpcCommandKind::SaveClip.get_dbus_call(self)
+    }
+
+    pub fn bind_command(&self, combo: &WayclipKeyCombo) -> Option<Command> {
+        let trigger = combo.build_trigger(self.get_concat());
+        let call = self.get_call();
+
+        match self {
+            Self::Hyprland => {
+                let mut cmd = Command::new("hyprctl");
+                cmd.args([
+                    "eval",
+                    &format!("hl.bind(\"{}\", hl.dsp.exec_cmd(\"{}\"))", trigger, call),
+                ]);
+                Some(cmd)
+            }
+            Self::Sway => {
+                let mut cmd = Command::new("swaymsg");
+                cmd.args(["bindsym", &trigger, "exec", &call]);
+                Some(cmd)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn unbind_command(&self, combo: &WayclipKeyCombo) -> Option<Command> {
+        let trigger = combo.build_trigger(self.get_concat());
+        match self {
+            Self::Hyprland => {
+                let mut cmd = Command::new("hyprctl");
+                cmd.args(["eval", &format!("hl.unbind(\"{}\")", trigger)]);
+                Some(cmd)
+            }
+            DesktopEnvironmentType::Sway => {
+                let mut cmd = Command::new("swaymsg");
+                cmd.args(["unbindsym", &trigger]);
+                Some(cmd)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn from_env() -> Result<Self, WayclipError> {
+        // this err is needed here in a complicated way to pass down the erro from `from_str` and
+        // outwards
+        let mut err = None;
+        VARIABLES
+            .get(&Vars::XdgCurrentDesktop)
+            .and_then(Option::as_deref)
+            .unwrap_or_default()
+            .to_lowercase()
+            .split(':')
+            .find_map(|d| Self::from_str(d).map_err(|e| err = Some(e)).ok())
+            .ok_or_else(|| err.unwrap())
+    }
 }
 
 pub struct DesktopManager {
@@ -30,6 +107,7 @@ pub struct DesktopManager {
     registered_hotkey: Option<HotKey>,
     listener: Option<JoinHandle<()>>,
     cancel_token: CancellationToken,
+    listener_token: Option<CancellationToken>,
 }
 
 impl DesktopManager {
@@ -38,102 +116,49 @@ impl DesktopManager {
         cancel_token: CancellationToken,
     ) -> Result<Self, WayclipError> {
         Ok(Self {
-            desktop: Self::detect_desktop(),
+            desktop: DesktopEnvironmentType::from_env()?,
             trigger_combo,
             hotkey_manager: None,
             registered_hotkey: None,
             listener: None,
             cancel_token,
+            listener_token: None,
         })
     }
 
-    pub fn detect_desktop() -> DesktopEnvironmentType {
-        env::var("XDG_CURRENT_DESKTOP")
-            .unwrap_or_default()
-            .to_lowercase()
-            .split(':')
-            .find_map(|d| {
-                let d = d.trim();
-                if d.contains("hyprland") {
-                    Some(DesktopEnvironmentType::Hyprland)
-                } else if d.contains("gnome") {
-                    Some(DesktopEnvironmentType::Gnome)
-                } else if d.contains("sway") {
-                    Some(DesktopEnvironmentType::Sway)
-                } else if d.contains("kde") || d.contains("plasma") {
-                    Some(DesktopEnvironmentType::Kde)
-                } else {
-                    None
-                }
-            })
-            .unwrap_or(DesktopEnvironmentType::Unknown)
-    }
-
-    fn run_command(mut cmd: Command, desc: &str) -> Result<(), WayclipError> {
-        let output = cmd
-            .output()
-            .map_err(|e| WayclipError::Error(format!("Failed to execute '{desc}': {e}").into()))?;
+    fn run_command(mut cmd: Command) -> Result<(), WayclipError> {
+        let program = cmd.get_program().to_string_lossy().into_owned();
+        let output = cmd.output().map_err(|e| {
+            WayclipError::Error(format!("Failed to execute '{program}': {e}").into())
+        })?;
 
         if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
 
-            let err_msg = if !stderr.is_empty() {
-                stderr
-            } else if !stdout.is_empty() {
-                stdout
-            } else {
-                format!("process exited with code {:?}", output.status.code())
+            let err_msg = match (stderr.trim(), stdout.trim()) {
+                (err, _) if !err.is_empty() => err.to_string(),
+                (_, out) if !out.is_empty() => out.to_string(),
+                _ => format!("process failed with {}", output.status),
             };
-
             return Err(WayclipError::Error(
-                format!("Command '{desc}' failed: {err_msg}").into(),
+                format!("Command '{program}' failed: {err_msg}").into(),
             ));
         }
 
         Ok(())
     }
 
-    fn escape(value: &str) -> String {
-        value.replace('\\', "\\\\").replace('"', "\\\"")
-    }
-
-    // instead of calling CLI to execute a call, we just call dbus directly..
-    fn get_trigger_command_string(&self) -> String {
-        match self.desktop {
-            DesktopEnvironmentType::Kde
-            | DesktopEnvironmentType::Gnome
-            | DesktopEnvironmentType::Unknown => format!(
-                "gdbus call --session --dest {SVC} --object-path {PATH} --method {IFACE}.SaveClip"
-            ),
-            _ => format!("busctl --user call {SVC} {PATH} {IFACE} SaveClip"),
-        }
-    }
-
-    fn remove_global_hotkey(&mut self) -> Result<(), WayclipError> {
-        if let (Some(manager), Some(hotkey)) =
-            (self.hotkey_manager.take(), self.registered_hotkey.take())
-            && let Err(e) = manager.unregister(hotkey)
-        {
-            log::error!("Failed to unregister hotkey: {e:?}");
-        }
-
-        if let Some(listener) = self.listener.take() {
-            let _ = listener.join();
-        }
-
-        Ok(())
-    }
-
-    fn setup_global_hotkey(
+    // --- Global Hotkeys which use the library ---
+    fn create_global_hotkey(
         &mut self,
         command_sender: &mpsc::Sender<IpcCommand>,
         handle: Handle,
     ) -> Result<(), WayclipError> {
-        let manager = GlobalHotKeyManager::new().map_err(|e| {
-            WayclipError::Error(format!("Failed to initialize GlobalHotKeyManager: {e:?}").into())
-        })?;
+        // safety cleanup old ones
+        self.remove_global_hotkey()?;
 
+        let manager = GlobalHotKeyManager::new()?;
         let hotkey = HotKey::new(
             Some(self.trigger_combo.key_modifiers.clone().into()),
             self.trigger_combo.key_code.clone().into(),
@@ -143,20 +168,23 @@ impl DesktopManager {
             .register(hotkey)
             .map_err(|e| WayclipError::Error(format!("Failed to register hotkey: {e:?}").into()))?;
 
+        // basically the two tokens are linked(ish)
+        let cancel_token = self.cancel_token.child_token();
+        self.listener_token = Some(cancel_token.clone());
+
         self.hotkey_manager = Some(manager);
         self.registered_hotkey = Some(hotkey);
 
         let command_sender = command_sender.clone();
         let hotkey_id = hotkey.id();
-        let cancel_token = self.cancel_token.clone();
 
         let listener = std::thread::Builder::new()
-            .name("hotkey-listener".into())
+            .name("wayclip-hotkey-listener".into())
             .spawn(move || {
+                let timeout = Duration::from_millis(1000);
+
                 while !cancel_token.is_cancelled() {
-                    let Ok(event) =
-                        GlobalHotKeyEvent::receiver().recv_timeout(Duration::from_millis(200))
-                    else {
+                    let Ok(event) = GlobalHotKeyEvent::receiver().recv_timeout(timeout) else {
                         continue;
                     };
 
@@ -175,15 +203,14 @@ impl DesktopManager {
                             .await
                             .is_err()
                         {
-                            log::warn!("could not trigger clip");
+                            log::warn!("Could not trigger clip via hotkey");
                             return;
                         }
+
                         match receiver.await {
-                            Ok(Ok(name)) => {
-                                log::info!("clip saved successfully via hotkey {name}")
-                            }
-                            Ok(Err(e)) => log::error!("failed to save clip {e:?}"),
-                            Err(_) => log::warn!("dropped reply channel"),
+                            Ok(Ok(name)) => log::info!("Clip saved successfully: {name}"),
+                            Ok(Err(e)) => log::error!("Failed to save clip: {e:?}"),
+                            Err(_) => log::warn!("Dropped reply channel"),
                         }
                     });
                 }
@@ -195,65 +222,44 @@ impl DesktopManager {
         Ok(())
     }
 
-    pub fn create_auto_bind(
-        &mut self,
-        command_sender: &mpsc::Sender<IpcCommand>,
-        handle: Handle,
-    ) -> Result<(), WayclipError> {
-        self.desktop = Self::detect_desktop();
+    fn remove_global_hotkey(&mut self) -> Result<(), WayclipError> {
+        if let (Some(manager), Some(hotkey)) =
+            (self.hotkey_manager.take(), self.registered_hotkey.take())
+            && let Err(e) = manager.unregister(hotkey)
+        {
+            log::error!("Failed to unregister hotkey: {e:?}");
+        }
 
-        match self.desktop {
-            DesktopEnvironmentType::Hyprland => {
-                let bind_string =
-                    Self::escape(&self.trigger_combo.clone().to_string().replace("+", " + "));
-                let trigger_cmd = Self::escape(&self.get_trigger_command_string());
+        if let Some(token) = self.listener_token.take() {
+            token.cancel();
+        }
 
-                let full_string = format!(
-                    "hl.bind(\"{}\", hl.dsp.exec_cmd(\"{}\"))",
-                    bind_string, trigger_cmd
-                );
-
-                let mut cmd = Command::new("hyprctl");
-                cmd.arg("eval").arg(&full_string);
-                Self::run_command(cmd, "hyprctl eval")?;
-            }
-            DesktopEnvironmentType::Sway => {
-                let bind_string = self.trigger_combo.to_string();
-                let trigger_cmd = self.get_trigger_command_string();
-
-                let mut cmd = Command::new("swaymsg");
-                cmd.arg("bindsym")
-                    .arg(&bind_string)
-                    .arg("exec")
-                    .arg(&trigger_cmd);
-                Self::run_command(cmd, "swaymsg bindsym")?;
-            }
-            _ => self.setup_global_hotkey(command_sender, handle)?,
+        if let Some(listener) = self.listener.take() {
+            listener.join().ok();
         }
 
         Ok(())
     }
 
-    pub fn remove_auto_bind(&mut self) -> Result<(), WayclipError> {
-        match self.desktop {
-            DesktopEnvironmentType::Hyprland => {
-                let bind_string =
-                    Self::escape(&self.trigger_combo.clone().to_string().replace("+", " + "));
-                let full_string = format!("hl.unbind(\"{}\")", bind_string);
+    // --- The public methods which will use correct way to create the bind ---
 
-                let mut cmd = Command::new("hyprctl");
-                cmd.arg("eval").arg(&full_string);
-                Self::run_command(cmd, "hyprctl eval unbind")?;
-            }
-            DesktopEnvironmentType::Sway => {
-                let bind_string = self.trigger_combo.to_string();
-
-                let mut cmd = Command::new("swaymsg");
-                cmd.arg("unbindsym").arg(&bind_string);
-                Self::run_command(cmd, "swaymsg unbindsym")?;
-            }
-            _ => info!("No auto bind removal available for your desktop environment"),
+    pub fn create_auto_bind(
+        &mut self,
+        command_sender: &mpsc::Sender<IpcCommand>,
+        handle: Handle,
+    ) -> Result<(), WayclipError> {
+        match self.desktop.bind_command(&self.trigger_combo) {
+            Some(c) => Self::run_command(c),
+            // TODO: But global might not work for all envs?
+            None => self.create_global_hotkey(command_sender, handle),
         }
-        self.remove_global_hotkey()
+    }
+
+    pub fn remove_auto_bind(&mut self) -> Result<(), WayclipError> {
+        match self.desktop.unbind_command(&self.trigger_combo) {
+            Some(c) => Self::run_command(c),
+            // TODO: But global might not work for all envs?
+            None => self.remove_global_hotkey(),
+        }
     }
 }

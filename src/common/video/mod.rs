@@ -113,8 +113,8 @@ impl SaveManager {
         video_format: VideoFormat,
         output_path: &Path,
     ) -> Result<(), WayclipError> {
-        log::debug!(
-            "Starting save pipeline. {} video frames, {} audio frames => {}",
+        log::info!(
+            "Starting save pipeline. {} video frames & {} audio frames => {}",
             save_data.video_frames.len(),
             save_data.audio_frames.len(),
             output_path.to_string_lossy()
@@ -236,7 +236,7 @@ impl SaveManager {
 
         // If audio was detected from our previous setup, we have to add it to our pipeline as well
         if let Some((audio_appsrc, audio_stream)) = audio_setup {
-            log::info!("Audio enabled");
+            log::debug!("Audio enabled");
             let audio_parser = GStreamer::build_element(GStreamerElementType::SaveAudioParser {
                 parser: audio_stream.as_str().to_string().into(),
             })?;

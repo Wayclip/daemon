@@ -12,6 +12,7 @@ use wayclip_core::settings::tray::TraySettings;
 
 use crate::linux::ipc::commands::IpcCommand;
 
+// TODO: Figure out
 static TRAY_LOGO_PNG: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/branding/pngs/wayclip-256x256.png"

@@ -7,7 +7,6 @@ use wayclip_core::{models::error::WayclipError, settings::UserSettings};
 use crate::linux::{
     ipc::commands::IpcCommand,
     services::keybinds::{controller::ControllerManager, desktop::DesktopManager},
-    session::env::SessionVariable,
 };
 
 pub mod controller;
@@ -51,12 +50,6 @@ impl KeybindsService {
             loop {
                 if cancel_token.is_cancelled() {
                     return;
-                }
-
-                if let Err(e) =
-                    tokio::task::spawn_blocking(SessionVariable::import_from_user_manager).await
-                {
-                    log::warn!("session variable import task failed: {e}");
                 }
 
                 let trigger = trigger.clone();

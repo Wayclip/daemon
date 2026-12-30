@@ -107,8 +107,7 @@ impl GStreamer {
     }
 
     pub fn link_dynamic_pad(src: &Element, sink: Element, prefix: &'static str) {
-        let src_elem = src.clone();
-        src.connect_pad_added(move |_, src_pad| {
+        src.connect_pad_added(move |src_elem, src_pad| {
             let caps = src_pad
                 .current_caps()
                 .unwrap_or_else(|| src_pad.query_caps(None));

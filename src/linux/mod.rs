@@ -1,9 +1,5 @@
 use sd_notify::NotifyState;
-use std::{
-    io::IsTerminal,
-    process::exit,
-    time::{Duration, Instant},
-};
+use std::{io::IsTerminal, process::exit, time::Duration};
 use tokio::{
     signal::unix::{self, SignalKind},
     sync::mpsc,
@@ -29,10 +25,10 @@ use crate::{
             gstreamer::save::{SaveDone, SavePipelineFactory},
         },
         ipc::{DaemonIpc, commands::IpcCommand},
-        memory::MemoryManager,
+        memory::memlog,
         recovery::{Problem, Recovery},
         services::DaemonServices,
-        session::{CurrentSession, env::SessionVariable},
+        session::CurrentSession,
     },
 };
 
@@ -102,9 +98,7 @@ impl DaemonCore {
     /// state, where we will recording, accept IPC calls, and wait for further termination input.
     /// This will be a wrapper arouund setup() so we can change state if something fails inside
     pub async fn start(&mut self) -> Result<(), WayclipError> {
-        SessionVariable::import_from_user_manager();
-
-        tokio::spawn(MemoryManager::run_trim());
+        tokio::spawn(memory::run_trim());
         // Put ourselves into the activating status & send notification to user that daemon is
         // starting
         self.update_status(DaemonStatus::Activating)?;
@@ -124,12 +118,11 @@ impl DaemonCore {
 
         self.update_status(DaemonStatus::Active)?;
 
-        if MemoryManager::memlog_enabled() {
-            let ring = self.engine.ring();
-            let health = self.engine.get_health();
-            let fps = self.current_session.user_settings.recording.video.fps.0 as f64;
-            tokio::spawn(MemoryManager::run_memlog(Instant::now(), ring, health, fps));
-        }
+        memlog::spawn(
+            self.engine.ring(),
+            self.engine.get_health(),
+            self.current_session.user_settings.recording.video.fps.0 as f64,
+        );
 
         // After succesful start, we start our infinite event loop
         self.event_loop(self.cancel_token.clone()).await
@@ -220,7 +213,6 @@ impl DaemonCore {
 
                 Some(SaveDone { result, responder }) = self.save_channel.1.recv() => {
                     self.status = DaemonStatus::Active;
-                    tokio::task::spawn_blocking(MemoryManager::trim);
                     match &result {
                         Ok(name) => {
                             // TODO: Automatic Uploads
