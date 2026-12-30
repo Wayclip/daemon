@@ -37,7 +37,7 @@ fn restrict_egl_vendors_for_nvidia() {
     let Ok(settings) = UserSettings::load() else {
         return;
     };
-    if settings.recording.video.codec.get_backend() == &CodecType::NVIDIA {
+    if settings.recording.video.codec.get_backend() != &CodecType::NVIDIA {
         return;
     }
     if std::env::var_os("__EGL_VENDOR_LIBRARY_FILENAMES").is_some() {
