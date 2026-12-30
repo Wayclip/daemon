@@ -54,6 +54,13 @@ The runtime-required `gstreamer` packages can be checked via the `wayclip-cli` b
 
 > _Note: `linux` and `windows` feature flags are mutually exclusive._
 
+## Configuration Options
+
+| Field           | Values                     | Default  | Description                                                                 |
+| --------------- | -------------------------- | -------- | --------------------------------------------------------------------------- |
+| `capture_mode`  | `DMABuf` \| `SysMemory`    | `DMABuf` | `DMABuf` keeps frames in GPU mem. `SysMemory` copies to RAM.                |
+| `upload_method` | `Direct` \| `Cuda` \| `Gl` | `"Gl"`   | How frames are uploaded to GPU. Only `Gl` supported for `NVIDIA` + `DMABuf` |
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE.md).
