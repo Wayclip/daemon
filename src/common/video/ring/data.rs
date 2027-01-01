@@ -1,7 +1,3 @@
-use std::alloc::{GlobalAlloc, Layout, System, handle_alloc_error};
-use std::ptr::{self, NonNull};
-use std::slice;
-
 use gstreamer::{Caps, ClockTime, StructureRef};
 use strum_macros::Display;
 use wayclip_core::models::error::WayclipError;
@@ -41,58 +37,13 @@ impl EncodedFrame {
     }
 }
 
-// more efficient
-struct FrameBytes {
-    ptr: NonNull<u8>,
-    len: usize,
-}
-
-impl FrameBytes {
-    fn copy_from(src: &[u8]) -> Self {
-        if src.is_empty() {
-            return Self {
-                ptr: NonNull::dangling(),
-                len: 0,
-            };
-        }
-        let layout = Layout::from_size_align(src.len(), 1).expect("valid frame layout");
-        let ptr = unsafe { System.alloc(layout) };
-        if ptr.is_null() {
-            handle_alloc_error(layout);
-        }
-        unsafe { ptr::copy_nonoverlapping(src.as_ptr(), ptr, src.len()) };
-        Self {
-            ptr: NonNull::new(ptr).expect("alloc returned null"),
-            len: src.len(),
-        }
-    }
-}
-
-impl AsRef<[u8]> for FrameBytes {
-    fn as_ref(&self) -> &[u8] {
-        unsafe { slice::from_raw_parts(self.ptr.as_ptr(), self.len) }
-    }
-}
-
-impl Drop for FrameBytes {
-    fn drop(&mut self) {
-        if self.len != 0 {
-            let layout = unsafe { Layout::from_size_align_unchecked(self.len, 1) };
-            unsafe { System.dealloc(self.ptr.as_ptr(), layout) };
-        }
-    }
-}
-
-unsafe impl Send for FrameBytes {}
-unsafe impl Sync for FrameBytes {}
-
 impl EncodedFrame {
     /// Trick to reduce size
     pub fn compact(buf: &gstreamer::BufferRef) -> gstreamer::Buffer {
         let Ok(map) = buf.map_readable() else {
             return buf.to_owned();
         };
-        let mut out = gstreamer::Buffer::from_slice(FrameBytes::copy_from(map.as_slice()));
+        let mut out = gstreamer::Buffer::from_slice(map.as_slice().to_vec());
         if let Some(o) = out.get_mut() {
             o.set_pts(buf.pts());
             o.set_dts(buf.dts());
