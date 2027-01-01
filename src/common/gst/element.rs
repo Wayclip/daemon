@@ -18,7 +18,7 @@ pub enum GStreamerElementType {
     GLColorScale,
     GLColorConvert,
     CudaUpload,
-    CudaConvertScale,
+    //   CudaConvertScale,
     X264Enc,
     H264Parse,
     DecodeBin,
@@ -91,7 +91,7 @@ impl GStreamerElementType {
             Self::GLColorConvert => GStreamerElement::new("glcolorconvert", vec![]),
             Self::GLUpload => GStreamerElement::new("glupload", vec![]),
             Self::CudaUpload => GStreamerElement::new("cudaupload", vec![]),
-            Self::CudaConvertScale => GStreamerElement::new("cudaconvertscale", vec![]),
+            //Self::CudaConvertScale => GStreamerElement::new("cudaconvertscale", vec![]),
             Self::VideoQueue {
                 buffers,
                 bytes,

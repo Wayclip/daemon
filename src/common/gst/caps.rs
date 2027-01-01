@@ -10,7 +10,7 @@ use wayclip_core::settings::recording::VideoMemoryType;
 
 #[derive(Clone, Debug, Display)]
 pub enum VideoXRawFormat {
-    RGB,
+    //   RGB,
     NV12,
     I420,
 }

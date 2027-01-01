@@ -8,13 +8,12 @@ use ashpd::desktop::screencast::{
     StartCastOptions,
 };
 use ashpd::desktop::{CreateSessionOptions, PersistMode, Session};
-use ashpd::enumflags2::BitFlags;
 use wayclip_core::models::daemon::pipewire::PipewireManager;
 use wayclip_core::models::error::WayclipError;
 
-const DEFAULT_SOURCE_TYPE: SourceType = SourceType::Monitor;
+const DEFAULT_SOURCE_TYPE: SourceType = SourceType::MONITOR;
 const DEFAULT_RESTORE_TOKEN_PATH: &str = "wayclip/restore_token";
-const DEFAULT_CURSOR_MODE: CursorMode = CursorMode::Hidden;
+const DEFAULT_CURSOR_MODE: CursorMode = CursorMode::HIDDEN;
 const DEFAULT_PERSIST_MODE: PersistMode = PersistMode::ExplicitlyRevoked;
 
 /// We use ashpd to capute the screen, however, the input is provided by pipewire anyway
@@ -100,7 +99,7 @@ impl DaemonEnginePipewire {
             {
                 DEFAULT_CURSOR_MODE
             } else {
-                CursorMode::Hidden
+                CursorMode::HIDDEN
             };
 
             let select_sources_options = SelectSourcesOptions::default()
@@ -108,7 +107,7 @@ impl DaemonEnginePipewire {
                 .set_restore_token(existing_token.as_deref())
                 .set_persist_mode(DEFAULT_PERSIST_MODE)
                 .set_multiple(false)
-                .set_sources(BitFlags::from(DEFAULT_SOURCE_TYPE));
+                .set_sources(DEFAULT_SOURCE_TYPE);
 
             proxy
                 .select_sources(&session, select_sources_options)

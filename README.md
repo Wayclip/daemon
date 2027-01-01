@@ -12,12 +12,12 @@ Wayclip daemon provides the functionality to record and process data.
 
 | Package Name                 | Required? | Minimum Version | Notes                                                                         |
 | ---------------------------- | --------- | --------------- | ----------------------------------------------------------------------------- |
-| `gstreamer-1.0`              | Yes       | `>= 1.24`       | Required by `gstreamer`, `gstreamer-app`                                      |
-| `gstreamer-plugins-base-1.0` | Yes       | `>= 1.24`       | Provides elements like `appsrc`, `videoconvert`, `videoscale`, etc...         |
-| `gstreamer-plugins-good`     | Yes       | `>= 1.24`       | Provides elements like `matroskamux` & `watchdog`                             |
-| `gstreamer-plugins-bad`      | Yes       | `>= 1.24`       | Provides encoders like `h264parse`, `vah264enc` (VAAPI), `nvh264enc` (NVIDIA) |
+| `gstreamer-1.0`              | Yes       | `>= 1.24`       | Required by `gstreamer` crates (`gstreamer-video` `v1_24` feature)            |
+| `gstreamer-plugins-base-1.0` | Yes       | `>= 1.24`       | Provides `appsrc`, `videoconvert`, `videoscale`, `glupload`, `glcolorconvert` |
+| `gstreamer-plugins-good`     | Yes       | `>= 1.24`       | Provides muxers like `matroskamux`, `mp4mux` & `qtmux`                        |
+| `gstreamer-plugins-bad`      | Yes       | `>= 1.24`       | Provides `h264parse`, `vah264enc`, `nvh264enc`, `cudaupload`, etc.            |
 | `gstreamer-plugins-ugly`     | Yes       | `>= 1.24`       | Provides software encoder `x264enc`                                           |
-| `libpipewire-0.3`            | Yes       | `>= 0.3.0`      | Required by `pipewire`. Might require RPM Fusion for Fedora                   |
+| `libpipewire-0.3`            | Yes       | `>= 0.3.0`      | Required by `pipewire`; also needs the `pipewiresrc` plugin                   |
 | `libudev`                    | Yes       | `>= 199`        | Required by `gilrs`                                                           |
 | `alsa-lib`                   | Yes       | `>= 1.0.27`     | Required by `rodio`                                                           |
 
@@ -27,30 +27,29 @@ Wayclip daemon provides the functionality to record and process data.
 | D-Bus                                   | Yes         | Required by `zbus`                                                   |
 | `pipewire`                              | Yes         | Required by `pipewire` & checked using `$XDG_RUNTIME_DIR/pipewire-0` |
 | `systemd`                               | Optional    | Required by `DaemonClient`, controls via `org.freedesktop.systemd1`  |
-| `hyprctl` / `swaymsg`                   | Conditional | Only for Hyprland/Sway Key-Binding & Window Discovery                |
-| `gdbus`                                 | Conditional | Only for GNOME window discovery                                      |
+| `hyprctl` / `swaymsg`                   | Conditional | Only for Hyprland/Sway key-binding                                   |
 | Discord client                          | Conditional | Only if `discord_rich_presence` is enabled in settings               |
 
 The runtime-required `gstreamer` packages can be checked via the `wayclip-cli` by running `wayclip daemon doctor`
 
 ## Platforms supported
 
-| Platform                  | Status    | Notes                                                                           |
-| ------------------------- | --------- | ------------------------------------------------------------------------------- |
-| Linux (Wayland/Hyprland)  | Supported | Key-Binding done via `hyprctl`. Requires Hyprland v0.55+ for lua                |
-| Linux (Wayland/Sway)      | Supported | Key-Binding done via `swaymsg`                                                  |
-| Linux (Wayland/GNOME/KDE) | Supported | Key-Binding done via `wayclip-global-hotkey`. Window Discovery done via `gdbus` |
-| Linux (Wayland/Other)     | Supported | Key-Binding not supported                                                       |
-| Linux (X11/Other)         | Supported | Key-Binding not tested                                                          |
-| Windows                   | Planned   | Not available                                                                   |
-| MacOS                     | Unknown   | Not available                                                                   |
+| Platform                  | Status    | Notes                                                            |
+| ------------------------- | --------- | ---------------------------------------------------------------- |
+| Linux (Wayland/Hyprland)  | Supported | Key-Binding done via `hyprctl`. Requires Hyprland v0.55+ for lua |
+| Linux (Wayland/Sway)      | Supported | Key-Binding done via `swaymsg`                                   |
+| Linux (Wayland/GNOME/KDE) | Supported | Key-Binding done via `wayclip-global-hotkey`                     |
+| Linux (Wayland/Other)     | Supported | Key-Binding not supported                                        |
+| Linux (X11/Other)         | Supported | Key-Binding not tested                                           |
+| Windows                   | Planned   | Not available                                                    |
+| MacOS                     | Unknown   | Not available                                                    |
 
 ## Feature flags
 
 | Feature Flag | Description                                                                           | Default |
 | ------------ | ------------------------------------------------------------------------------------- | ------- |
-| `linux`      | Enables the `linux` module, enabling use of packages line `zbus`, `pipewire` and more | Yes     |
-| `windows`    | Not currently avaialable                                                              | No      |
+| `linux`      | Enables the `linux` module, enabling use of packages like `zbus`, `pipewire` and more | Yes     |
+| `windows`    | Not currently available                                                               | No      |
 
 > _Note: `linux` and `windows` feature flags are mutually exclusive._
 

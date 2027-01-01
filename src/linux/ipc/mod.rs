@@ -42,9 +42,9 @@ impl DaemonIpc {
             command_sender: self.command_sender.clone(),
         };
 
-        let connection = zbus::connection::Builder::session()?
-            .name(DEFAULT_DBUS_SERVICE)?
-            .serve_at(DEFAULT_INTERFACE_PATH, server)?
+        let connection = zbus::connection::Builder::session()
+            .name(DEFAULT_DBUS_SERVICE)
+            .serve_at(DEFAULT_INTERFACE_PATH, server)
             .build()
             .await?;
 

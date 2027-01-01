@@ -67,7 +67,7 @@ impl ksni::Tray for Tray {
             MenuItem::Separator,
             StandardItem {
                 label: "Save Clip".into(),
-                activate: Box::new(move |_| {
+                activate: Box::new(move |_, _| {
                     let sender = cmd_sender_for_save.clone();
                     tokio::spawn(async move {
                         let (tx, rx) = oneshot::channel();
@@ -93,7 +93,7 @@ impl ksni::Tray for Tray {
             .into(),
             StandardItem {
                 label: "Restart Daemon".into(),
-                activate: Box::new(|_| {
+                activate: Box::new(|_, _| {
                     tokio::spawn(async move {
                         if let Ok(mgr) = DaemonClient::new().await {
                             mgr.restart_daemon().await.ok();
@@ -106,7 +106,7 @@ impl ksni::Tray for Tray {
             .into(),
             StandardItem {
                 label: "Exit Wayclip".into(),
-                activate: Box::new(|this: &mut Self| {
+                activate: Box::new(|this: &mut Self, _| {
                     this.cancel_token.cancel();
                 }),
                 visible: self.config.show_exit,
@@ -207,7 +207,13 @@ impl TrayManager {
 
             if poll {
                 let pid = Pid::from(std::process::id() as usize);
-                let mut sys = System::new();
+                let mut sys = match System::new() {
+                    Ok(s) => s,
+                    Err(e) => {
+                        log::error!("Failed to initialize sysinfo: {e}");
+                        return;
+                    }
+                };
                 sys.refresh_cpu_all();
                 sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
 

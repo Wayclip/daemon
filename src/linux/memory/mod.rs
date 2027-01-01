@@ -36,7 +36,7 @@ pub fn init() {
 
 fn allocator_is_mimalloc() -> bool {
     let probe = Vec::<u8>::with_capacity(64);
-    unsafe { libmimalloc_sys::mi_check_owned(probe.as_ptr().cast()) }
+    unsafe { libmimalloc_sys::mi_any_heap_contains(probe.as_ptr().cast()) }
 }
 
 fn restrict_egl_vendors_for_nvidia() {

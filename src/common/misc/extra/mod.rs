@@ -10,21 +10,21 @@ pub enum WayclipTimeTimezone {
 
 #[derive(Default)]
 pub enum FormatMode {
-    Exhaustive,
+    // Exhaustive,
     #[default]
     Default,
-    Minimal,
+    //   Minimal,
 }
 
 impl FormatMode {
     pub fn get_formatting_string(&self) -> &'static str {
         match self {
-            // Wednesday, September 23, 2026 at 07:05:42 PM (+07:00)
-            FormatMode::Exhaustive => "%A, %B %-d, %Y at %I:%M:%S %p %Z (%:z)",
+            // // Wednesday, September 23, 2026 at 07:05:42 PM (+07:00)
+            // FormatMode::Exhaustive => "%A, %B %-d, %Y at %I:%M:%S %p %Z (%:z)",
             // Sep 23, 2026, 07:05 PM
             FormatMode::Default => "%b %-d, %Y, %I:%M %p %Z",
-            // 09/23/26 19:05
-            FormatMode::Minimal => "%m/%d/%y %H:%M",
+            // // 09/23/26 19:05
+            // FormatMode::Minimal => "%m/%d/%y %H:%M",
         }
     }
 
@@ -36,9 +36,9 @@ impl FormatMode {
         let seconds = total_seconds % 60;
 
         match self {
-            FormatMode::Exhaustive => {
-                format!("{days} days, {hours} hours, {minutes} minutes, {seconds} seconds")
-            }
+            //FormatMode::Exhaustive => {
+            //    format!("{days} days, {hours} hours, {minutes} minutes, {seconds} seconds")
+            //}
             FormatMode::Default => {
                 if days > 0 {
                     format!("{days}d {hours}h {minutes}m {seconds}s")
@@ -47,18 +47,17 @@ impl FormatMode {
                 } else {
                     format!("{minutes}m {seconds}s")
                 }
-            }
-            FormatMode::Minimal => {
-                if days > 0 {
-                    format!("{days}d {hours}h")
-                } else if hours > 0 {
-                    format!("{hours}h {minutes}m")
-                } else if minutes > 0 {
-                    format!("{minutes}m {seconds}s")
-                } else {
-                    format!("{seconds}s")
-                }
-            }
+            } //FormatMode::Minimal => {
+              //    if days > 0 {
+              //        format!("{days}d {hours}h")
+              //    } else if hours > 0 {
+              //        format!("{hours}h {minutes}m")
+              //    } else if minutes > 0 {
+              //        format!("{minutes}m {seconds}s")
+              //    } else {
+              //        format!("{seconds}s")
+              //    }
+              //}
         }
     }
 }
@@ -75,10 +74,6 @@ pub struct WayclipTime {
 impl WayclipTime {
     pub fn get_utc() -> DateTime<chrono::Utc> {
         chrono::Utc::now()
-    }
-
-    pub fn get_local() -> DateTime<chrono::Local> {
-        chrono::Local::now()
     }
 
     pub fn new(tz: WayclipTimeTimezone) -> Self {
