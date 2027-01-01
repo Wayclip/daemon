@@ -1,26 +1,24 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
 use ::gstreamer::ClockTime;
 use parking_lot::Mutex;
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
 use tokio::sync::mpsc;
-use wayclip_core::{models::error::WayclipError, settings::UserSettings};
+use wayclip_core::models::error::WayclipError;
+use wayclip_core::settings::UserSettings;
 
-use crate::{
-    common::{
-        gst::{
-            bus::{BusWatcher, CoreEvent},
-            guard::CaptureHealth,
-        },
-        video::ring::RingBuffer,
-    },
-    linux::engine::{gstreamer::DaemonEngineGStreamer, pipewire::DaemonEnginePipewire},
-};
+use crate::common::gst::bus::{BusWatcher, CoreEvent};
+use crate::common::gst::guard::CaptureHealth;
+use crate::common::video::ring::RingBuffer;
+use crate::linux::engine::gstreamer::DaemonEngineGStreamer;
+use crate::linux::engine::pipewire::DaemonEnginePipewire;
 
 const PORTAL_ATTEMPTS: u32 = 5;
 
+/// This module handles all the gstreamer logic, including pipeline creation and capturing of frames
 pub mod gstreamer;
+/// This module handles all the pipewire logic, including capturing of streams and controlling audio
+/// devices
 pub mod pipewire;
 
 /// The DaemonEngine struct will be responsible for handing the main process of recording the
@@ -29,8 +27,8 @@ pub struct DaemonEngine {
     pipewire_pipeline: DaemonEnginePipewire,
     gstreamer_pipeline: DaemonEngineGStreamer,
     ring_buffer: Arc<Mutex<RingBuffer>>,
-    pub watcher: Option<BusWatcher>,
-    pub started_at: Option<Instant>,
+    watcher: Option<BusWatcher>,
+    started_at: Option<Instant>,
     /// we will now only use a single capture mode. no more fallbacks. will be decided in user
     /// settings.
     // TODO: No health on DMA-related paths
@@ -107,6 +105,7 @@ impl DaemonEngine {
         Ok(())
     }
 
+    /// Gives back copy of the health
     pub fn get_health(&self) -> Arc<CaptureHealth> {
         Arc::clone(&self.health)
     }
@@ -157,6 +156,8 @@ impl DaemonEngine {
     //    Ok(())
     //}
 
+    /// Checks if the pipeline has stalled. First checks if its running, then if the elapsed time
+    /// since last frame exceedes the limit
     pub fn is_stalled(&self, limit: Duration) -> bool {
         let Some(started) = self.started_at else {
             return false;
@@ -168,16 +169,20 @@ impl DaemonEngine {
         }
     }
 
+    /// Get the elapsed time since the start of capture
     pub fn uptime(&self) -> Option<Duration> {
         self.started_at.map(|s| s.elapsed())
     }
 
+    /// Method to recover the pipeline. The old pipeline is fully torn down, pipewire is closed,
+    /// and the rign buffer is drained. Afterwards, the same setup is ran
     pub async fn recover(
         &mut self,
         user_settings: &UserSettings,
         sender: mpsc::Sender<CoreEvent>,
     ) -> Result<(), WayclipError> {
         self.started_at = None;
+        self.stop_watcher();
 
         let old = self.gstreamer_pipeline.pipeline.clone();
         match tokio::task::spawn_blocking(move || old.set_state(::gstreamer::State::Null)).await {
@@ -232,10 +237,8 @@ impl DaemonEngine {
         Ok(())
     }
 
+    /// Method to stop the watcher, using the Drop impl
     pub fn stop_watcher(&mut self) {
-        if let Some(ref w) = self.watcher {
-            w.stop();
-        }
         self.watcher = None;
     }
 }

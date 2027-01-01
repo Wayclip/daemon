@@ -1,11 +1,10 @@
-use crate::{
-    common::misc::extra::{FormatMode, WayclipTime, WayclipTimeTimezone},
-    linux::session::CurrentSession,
-};
 use discord_rich_presence::activity::{Activity, ActivityType};
 use wayclip_core::settings::discovery::{
     CustomDiscordRichPresence, CustomDiscordRichPresenceActivityType,
 };
+
+use crate::common::misc::extra::{FormatMode, WayclipTime, WayclipTimeTimezone};
+use crate::common::misc::session::CurrentSession;
 
 #[derive(Clone)]
 pub struct CustomDiscordPresenceManager {

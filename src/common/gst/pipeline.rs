@@ -1,14 +1,15 @@
-use crate::common::gst::bus::{BusWatcher, CoreEvent};
-use gstreamer::{
-    ClockTime, Element, MessageType, MessageView, State, StateChangeSuccess,
-    glib::object::{Cast, IsA},
-    prelude::{ElementExt, ElementExtManual, GstBinExt, GstObjectExt},
-};
-use gstreamer_gl::{GL_DISPLAY_CONTEXT_TYPE, prelude::ContextGLExt};
-use parking_lot::Mutex;
 use std::sync::Arc;
+
+use gstreamer::glib::object::{Cast, IsA};
+use gstreamer::prelude::{ElementExt, ElementExtManual, GstBinExt, GstObjectExt};
+use gstreamer::{ClockTime, Element, MessageType, MessageView, State, StateChangeSuccess};
+use gstreamer_gl::GL_DISPLAY_CONTEXT_TYPE;
+use gstreamer_gl::prelude::ContextGLExt;
+use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use wayclip_core::models::error::WayclipError;
+
+use crate::common::gst::bus::{BusWatcher, CoreEvent};
 
 #[derive(Clone, Debug)]
 pub struct GStreamerPipeline {
@@ -203,7 +204,7 @@ impl GStreamerPipeline {
             let reason = self
                 .last_error_message(ClockTime::from_mseconds(500))
                 .unwrap_or_else(|| "unknown".to_string());
-            let _ = self.pipeline.set_state(State::Null);
+            self.pipeline.set_state(State::Null).ok();
             return Err(WayclipError::Validation(
                 format!("Failed to set Playing synchronously ({e:?}): {reason}").into(),
             ));
@@ -214,7 +215,7 @@ impl GStreamerPipeline {
             let reason = self
                 .last_error_message(ClockTime::ZERO)
                 .unwrap_or_else(|| "unknown".to_string());
-            let _ = self.pipeline.set_state(State::Null);
+            self.pipeline.set_state(State::Null).ok();
             return Err(WayclipError::Validation(
                 format!("Pipeline failed to reach PLAYING state ({state_result:?}): {reason}")
                     .into(),
@@ -243,7 +244,7 @@ impl GStreamerPipeline {
                     break;
                 }
             }
-            let _ = self.pipeline.set_state(gstreamer::State::Null);
+            self.pipeline.set_state(gstreamer::State::Null).ok();
             return Err(WayclipError::Fatal(
                 format!("Pipeline failed to reach PLAYING state for preview: {reason}").into(),
             ));

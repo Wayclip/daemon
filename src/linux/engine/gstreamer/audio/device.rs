@@ -1,23 +1,18 @@
-use crate::{
-    common::gst::{
-        GStreamer, app::DEFAULT_APPSRC_DO_TIMESTAMP, caps::GStreamerCapsType,
-        element::GStreamerElementType, pipeline::GStreamerPipeline,
-    },
-    linux::engine::gstreamer::audio::DEFAULT_AUDIO_CHANNELS,
-};
-use gstreamer::{
-    Element,
-    glib::object::ObjectExt,
-    prelude::{ElementExt, ElementExtManual, PadExt},
-};
-use wayclip_core::{
-    models::{
-        daemon::pipewire::{PipewireManager, PipewireNodeType},
-        error::WayclipError,
-    },
-    settings::UserSettings,
-};
+use gstreamer::Element;
+use gstreamer::glib::object::ObjectExt;
+use gstreamer::prelude::{ElementExt, ElementExtManual, PadExt};
+use wayclip_core::models::daemon::pipewire::{PipewireManager, PipewireNodeType};
+use wayclip_core::models::error::WayclipError;
+use wayclip_core::settings::UserSettings;
 
+use crate::common::gst::GStreamer;
+use crate::common::gst::app::DEFAULT_APPSRC_DO_TIMESTAMP;
+use crate::common::gst::caps::GStreamerCapsType;
+use crate::common::gst::element::GStreamerElementType;
+use crate::common::gst::pipeline::GStreamerPipeline;
+use crate::linux::engine::gstreamer::audio::DEFAULT_AUDIO_CHANNELS;
+
+/// Wrapper around a few methods which setups up the audio devices
 pub struct AudioDeviceFactory;
 
 impl AudioDeviceFactory {
@@ -145,12 +140,7 @@ impl AudioDeviceFactory {
             .ok_or_else(|| WayclipError::NotFound("No sink pad found".into()))?;
         sink_pad.set_property("volume", audio_node_level);
 
-        pipeline.add_and_link(&[
-            &pipewire_src,
-            &audioconvert,
-            &audioresample,
-            &caps_filter,
-        ])?;
+        pipeline.add_and_link(&[&pipewire_src, &audioconvert, &audioresample, &caps_filter])?;
 
         let src_pad = caps_filter
             .static_pad("src")

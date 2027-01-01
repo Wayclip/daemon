@@ -1,10 +1,8 @@
-use std::{
-    fs,
-    path::Path,
-    sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel},
-    thread,
-    time::Duration,
-};
+use std::path::Path;
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
+use std::time::Duration;
+use std::{fs, thread};
+
 use wayclip_core::models::clips::games::{Game, GameRegistry};
 
 /// This struct will hold info about what it got from proc/
@@ -30,6 +28,7 @@ pub struct Discovery {
 }
 
 impl Discovery {
+    /// Create a new discovery manager, which creates a separate theread on which the loop runs on
     pub fn new(interval: Duration) -> Self {
         // first create the channel
         let (tx, rx) = sync_channel(1);
@@ -61,6 +60,7 @@ impl Discovery {
         }
     }
 
+    /// Method to acquire the current game that was detected
     pub fn current_game(&self) -> Option<&Game> {
         self.current_game.as_ref()
     }

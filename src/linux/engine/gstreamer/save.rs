@@ -1,27 +1,34 @@
-use gstreamer::ClockTime;
-use parking_lot::Mutex;
 use std::fmt::Write;
 use std::fs::create_dir_all;
-use std::{path::Path, sync::Arc};
+use std::path::Path;
+use std::sync::Arc;
+
+use gstreamer::ClockTime;
+use parking_lot::Mutex;
 use tokio::sync::oneshot;
-use wayclip_core::{
-    app::clips::query::ClipsQuery,
-    models::{clips::local::LocalClip, error::WayclipError},
-};
+use wayclip_core::app::clips::query::ClipsQuery;
+use wayclip_core::models::clips::local::LocalClip;
+use wayclip_core::models::error::WayclipError;
 
-use crate::{
-    common::video::{SaveManager, preview::PreviewManager, ring::RingBuffer},
-    linux::{memory, session::CurrentSession},
-};
+use crate::common::misc::session::CurrentSession;
+use crate::common::video::SaveManager;
+use crate::common::video::preview::PreviewManager;
+use crate::common::video::ring::RingBuffer;
+use crate::linux::memory;
 
+/// Result after a save, contains the responder and the result itself.
 pub struct SaveDone {
+    /// Actual result of the process, The String param is the name
     pub result: Result<String, WayclipError>,
+    /// The responder to send the result to
     pub responder: oneshot::Sender<Result<String, WayclipError>>,
 }
 
+/// The factory responsible for extracting data and saving everything
 pub struct SavePipelineFactory;
 
 impl SavePipelineFactory {
+    /// The main method to save everything
     pub async fn save(
         current_session: &CurrentSession,
         forced_name: Option<String>,

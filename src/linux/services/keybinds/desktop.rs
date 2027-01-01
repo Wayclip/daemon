@@ -1,19 +1,25 @@
-use crate::linux::ipc::commands::{IpcCommand, IpcCommandKind};
-use crate::linux::session::env::{VARIABLES, Vars};
+use std::process::Command;
 use std::str::FromStr;
 use std::thread::JoinHandle;
-use std::{process::Command, time::Duration};
-use tokio::{runtime::Handle, sync::mpsc, sync::oneshot};
+use std::time::Duration;
+
+use tokio::runtime::Handle;
+use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use wayclip_core::models::error::WayclipError;
 use wayclip_core::models::input::keyboard::WayclipKeyCombo;
-use wayclip_global_hotkey::GlobalHotKeyEvent;
-use wayclip_global_hotkey::HotKeyState;
-use wayclip_global_hotkey::{GlobalHotKeyManager, hotkey::HotKey};
+use wayclip_global_hotkey::hotkey::HotKey;
+use wayclip_global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+
+use crate::linux::env::VARIABLES;
+use crate::linux::env::Vars::XdgCurrentDesktop;
+use crate::linux::ipc::commands::{IpcCommand, IpcCommandKind};
 
 // TODO: Or perhaps we keep the Unknown so it doesnt fail?
 // TODO: Perhaps move this to some different place?
+/// An enum which denotes what desktop env/distro user has
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(missing_docs)]
 pub enum DesktopEnvironmentType {
     Hyprland,
     Gnome,
@@ -35,17 +41,20 @@ impl FromStr for DesktopEnvironmentType {
 }
 
 impl DesktopEnvironmentType {
-    pub fn get_concat(&self) -> &'static str {
+    fn get_concat(&self) -> &'static str {
         match self {
             Self::Hyprland => " + ",
             _ => "+",
         }
     }
 
-    pub fn get_call(&self) -> String {
+    fn get_call(&self) -> String {
         IpcCommandKind::SaveClip.get_dbus_call(self)
     }
 
+    /// If the dkesotp environment is either hyprland or sway, then this will create a Command which
+    /// will bind the appropriate hotkey with correct concatenation symbol directly to the dbus call
+    /// to save a clip. for other distros, this will return None
     pub fn bind_command(&self, combo: &WayclipKeyCombo) -> Option<Command> {
         let trigger = combo.build_trigger(self.get_concat());
         let call = self.get_call();
@@ -68,6 +77,7 @@ impl DesktopEnvironmentType {
         }
     }
 
+    /// Similar to bind, but this will remove that keybind using similar methods
     pub fn unbind_command(&self, combo: &WayclipKeyCombo) -> Option<Command> {
         let trigger = combo.build_trigger(self.get_concat());
         match self {
@@ -85,12 +95,14 @@ impl DesktopEnvironmentType {
         }
     }
 
+    /// Uses the extracted variables to dissect the string and determine what type of
+    /// DesktopEnvironmentType it is
     pub fn from_env() -> Result<Self, WayclipError> {
         // this err is needed here in a complicated way to pass down the erro from `from_str` and
         // outwards
         let mut err = None;
         VARIABLES
-            .get(&Vars::XdgCurrentDesktop)
+            .get(&XdgCurrentDesktop)
             .and_then(Option::as_deref)
             .unwrap_or_default()
             .to_lowercase()
@@ -100,17 +112,36 @@ impl DesktopEnvironmentType {
     }
 }
 
+/// Desktop manager does quite a few jobs including the detection and holding of desktop type,
+/// registering a hotkey and more
 pub struct DesktopManager {
+    /// Desktop holds the environment type, exposed to log it in parent module
     pub desktop: DesktopEnvironmentType,
+    /// Holds the combo to trigger the save action, exposed to log it in parent module
     pub trigger_combo: WayclipKeyCombo,
-    hotkey_manager: Option<GlobalHotKeyManager>,
-    registered_hotkey: Option<HotKey>,
-    listener: Option<JoinHandle<()>>,
     cancel_token: CancellationToken,
-    listener_token: Option<CancellationToken>,
+    active_hotkey: Option<ActiveHotkey>,
+}
+
+struct ActiveHotkey {
+    manager: GlobalHotKeyManager,
+    hotkey: HotKey,
+    cancel_token: CancellationToken,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for ActiveHotkey {
+    fn drop(&mut self) {
+        self.cancel_token.cancel();
+        self.manager.unregister(self.hotkey).ok();
+        if let Some(t) = self.thread.take() {
+            t.join().ok();
+        }
+    }
 }
 
 impl DesktopManager {
+    /// Initialises a new DesktopManager
     pub fn new(
         trigger_combo: WayclipKeyCombo,
         cancel_token: CancellationToken,
@@ -118,11 +149,8 @@ impl DesktopManager {
         Ok(Self {
             desktop: DesktopEnvironmentType::from_env()?,
             trigger_combo,
-            hotkey_manager: None,
-            registered_hotkey: None,
-            listener: None,
             cancel_token,
-            listener_token: None,
+            active_hotkey: None,
         })
     }
 
@@ -155,8 +183,7 @@ impl DesktopManager {
         command_sender: &mpsc::Sender<IpcCommand>,
         handle: Handle,
     ) -> Result<(), WayclipError> {
-        // safety cleanup old ones
-        self.remove_global_hotkey()?;
+        self.active_hotkey = None;
 
         let manager = GlobalHotKeyManager::new()?;
         let hotkey = HotKey::new(
@@ -168,22 +195,16 @@ impl DesktopManager {
             .register(hotkey)
             .map_err(|e| WayclipError::Error(format!("Failed to register hotkey: {e:?}").into()))?;
 
-        // basically the two tokens are linked(ish)
         let cancel_token = self.cancel_token.child_token();
-        self.listener_token = Some(cancel_token.clone());
-
-        self.hotkey_manager = Some(manager);
-        self.registered_hotkey = Some(hotkey);
-
+        let thread_token = cancel_token.clone();
         let command_sender = command_sender.clone();
         let hotkey_id = hotkey.id();
 
-        let listener = std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("wayclip-hotkey-listener".into())
             .spawn(move || {
                 let timeout = Duration::from_millis(1000);
-
-                while !cancel_token.is_cancelled() {
+                while !thread_token.is_cancelled() {
                     let Ok(event) = GlobalHotKeyEvent::receiver().recv_timeout(timeout) else {
                         continue;
                     };
@@ -206,7 +227,6 @@ impl DesktopManager {
                             log::warn!("Could not trigger clip via hotkey");
                             return;
                         }
-
                         match receiver.await {
                             Ok(Ok(name)) => log::info!("Clip saved successfully: {name}"),
                             Ok(Err(e)) => log::error!("Failed to save clip: {e:?}"),
@@ -216,33 +236,25 @@ impl DesktopManager {
                 }
             })?;
 
-        log::debug!("Registered a shortcut");
-        self.listener = Some(listener);
+        self.active_hotkey = Some(ActiveHotkey {
+            manager,
+            hotkey,
+            cancel_token,
+            thread: Some(thread),
+        });
 
         Ok(())
     }
 
     fn remove_global_hotkey(&mut self) -> Result<(), WayclipError> {
-        if let (Some(manager), Some(hotkey)) =
-            (self.hotkey_manager.take(), self.registered_hotkey.take())
-            && let Err(e) = manager.unregister(hotkey)
-        {
-            log::error!("Failed to unregister hotkey: {e:?}");
-        }
-
-        if let Some(token) = self.listener_token.take() {
-            token.cancel();
-        }
-
-        if let Some(listener) = self.listener.take() {
-            listener.join().ok();
-        }
-
+        // dropping the hotkey will manage channel and thread removal automatically
+        self.active_hotkey = None;
         Ok(())
     }
 
     // --- The public methods which will use correct way to create the bind ---
 
+    /// Method which automatically detects and creates the hotkey dependant on the distro
     pub fn create_auto_bind(
         &mut self,
         command_sender: &mpsc::Sender<IpcCommand>,
@@ -255,6 +267,7 @@ impl DesktopManager {
         }
     }
 
+    /// Method which automatically detects and unbinds the hotkey dependant on distro
     pub fn remove_auto_bind(&mut self) -> Result<(), WayclipError> {
         match self.desktop.unbind_command(&self.trigger_combo) {
             Some(c) => Self::run_command(c),

@@ -1,37 +1,49 @@
-use parking_lot::Mutex;
-use std::sync::Arc;
-use tokio::{runtime::Handle, sync::mpsc};
+use std::time::Duration;
+
+use tokio::runtime::Handle;
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use wayclip_core::{models::error::WayclipError, settings::UserSettings};
+use wayclip_core::models::error::WayclipError;
+use wayclip_core::settings::UserSettings;
 
-use crate::linux::{
-    ipc::commands::IpcCommand,
-    services::keybinds::{controller::ControllerManager, desktop::DesktopManager},
-};
+use crate::linux::ipc::commands::IpcCommand;
+use crate::linux::services::keybinds::controller::ControllerManager;
+use crate::linux::services::keybinds::desktop::DesktopManager;
 
+/// This module handles controller input and hotkeys using gilrs crate
 pub mod controller;
+/// This module handles hotkeys done via a keyboard
 pub mod desktop;
 
+const RETRY_DELAY: Duration = Duration::from_secs(3);
+
+/// The manager of all keybinds
+/// It holds the current desktop manger for keyboard shortcutsand a controller manager for, well,
+/// controllers
 pub struct KeybindsService {
-    active_desktop: Arc<Mutex<Option<DesktopManager>>>,
+    desktop_task: Option<tokio::task::JoinHandle<()>>,
     controller: ControllerManager,
     cancel_token: CancellationToken,
 }
 
 impl KeybindsService {
+    /// Initialise all the managers and pass on the cancellation token
     pub fn new(cancel_token: CancellationToken) -> Self {
         Self {
-            active_desktop: Arc::new(Mutex::new(None)),
+            desktop_task: None,
             controller: ControllerManager::new(),
             cancel_token: cancel_token.child_token(),
         }
     }
 
+    /// A global method which will try to setup both keyboard and controller keybinds
     pub fn setup_keybinds(
         &mut self,
         user_settings: &UserSettings,
         command_sender: &mpsc::Sender<IpcCommand>,
     ) -> Result<(), WayclipError> {
+        // if controller keybind exists, try to start the controller manager
+        // TODO: perhaps consider NOT creating a controller manager at all?
         if let Some(combo) = user_settings.shortcuts.save_clip_controller.clone()
             && let Err(e) = self.controller.start(combo, command_sender.clone())
         {
@@ -40,18 +52,10 @@ impl KeybindsService {
 
         let trigger = user_settings.shortcuts.save_clip.clone();
         let sender = command_sender.clone();
-        let active = Arc::clone(&self.active_desktop);
         let cancel_token = self.cancel_token.clone();
         let handle = Handle::current();
-
-        tokio::spawn(async move {
-            let mut backoff = std::time::Duration::from_secs(2);
-
-            loop {
-                if cancel_token.is_cancelled() {
-                    return;
-                }
-
+        self.desktop_task = Some(tokio::spawn(async move {
+            let mut desktop = loop {
                 let trigger = trigger.clone();
                 let sender = sender.clone();
                 let handle = handle.clone();
@@ -66,39 +70,39 @@ impl KeybindsService {
 
                 match result {
                     Ok(Ok(desktop)) => {
-                        if cancel_token.is_cancelled() {
-                            // drop -> unregister
-                            return;
-                        }
                         log::info!(
-                            "Desktop keybind registered successfully ({:?})",
-                            desktop.desktop
+                            "Desktop keybind registered successfully, {:?}, {}",
+                            desktop.desktop,
+                            desktop.trigger_combo.build_trigger("+")
                         );
-                        *active.lock() = Some(desktop);
-                        return;
+                        break desktop;
                     }
-                    Ok(Err(e)) => log::warn!("Desktop keybind registration failed: {e}"),
-                    Err(e) => log::warn!("Desktop keybind registration task failed: {e}"),
+                    Ok(Err(e)) => log::error!("Desktop keybind registration failed: {e}"),
+                    Err(e) => log::error!("Desktop keybind registration task failed: {e}"),
                 }
 
-                tokio::time::sleep(backoff).await;
-                backoff = (backoff * 2).min(std::time::Duration::from_secs(15));
-            }
-        });
+                tokio::select! {
+                    _ = cancel_token.cancelled() => return,
+                    _ = tokio::time::sleep(RETRY_DELAY) => {}
+                }
+            };
+            cancel_token.cancelled().await;
+            tokio::task::spawn_blocking(move || desktop.remove_auto_bind())
+                .await
+                .ok();
+        }));
 
         Ok(())
     }
 
+    /// A method to stop all keybinds. This will unregister any desktop shortcuts and stop the gilrs
+    /// thread too.
     pub async fn stop(&mut self) -> Result<(), WayclipError> {
         self.controller.stop();
         self.cancel_token.cancel();
-
-        let desktop = self.active_desktop.lock().take();
-        match desktop {
-            Some(mut desktop) => tokio::task::spawn_blocking(move || desktop.remove_auto_bind())
-                .await
-                .map_err(|e| WayclipError::Validation(e.to_string().into()))?,
-            None => Ok(()),
+        if let Some(task) = self.desktop_task.take() {
+            task.await.ok();
         }
+        Ok(())
     }
 }

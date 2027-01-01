@@ -1,4 +1,5 @@
-use gstreamer::{ClockTime, MessageView, prelude::GstObjectExt};
+use gstreamer::prelude::GstObjectExt;
+use gstreamer::{ClockTime, MessageView};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -22,6 +23,10 @@ impl BusWatcher {
                 let Some(msg) = bus.timed_pop(ClockTime::from_mseconds(500)) else {
                     continue;
                 };
+
+                if loop_token.is_cancelled() {
+                    break;
+                }
 
                 let event = match msg.view() {
                     MessageView::Error(e) => {
@@ -50,10 +55,6 @@ impl BusWatcher {
         });
 
         Self { token }
-    }
-
-    pub fn stop(&self) {
-        self.token.cancel();
     }
 }
 

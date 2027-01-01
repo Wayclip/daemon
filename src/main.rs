@@ -1,7 +1,8 @@
-use mimalloc::MiMalloc;
-use std::io::IsTerminal;
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
+
+use mimalloc::MiMalloc;
+use wayclip_daemon::linux::env::Vars;
 use wayclip_daemon::linux::memory;
 
 #[global_allocator]
@@ -34,9 +35,9 @@ fn main() -> std::process::ExitCode {
     // memory voodoo and variable setting
     memory::init();
     unsafe {
-        std::env::set_var("GLOBAL_HOTKEY_APP_ID", GLOBAL_HOTKEY_APP_ID);
-        std::env::set_var("GST_GL_PLATFORM", GST_GL_PLATFORM);
-        std::env::set_var("GST_GL_WINDOW", GST_GL_WINDOW);
+        std::env::set_var(Vars::GlobalHotkeyAppId.to_string(), GLOBAL_HOTKEY_APP_ID);
+        std::env::set_var(Vars::GstGlPlatform.to_string(), GST_GL_PLATFORM);
+        std::env::set_var(Vars::GstGlWindow.to_string(), GST_GL_WINDOW);
     }
 
     // actual daemon launching

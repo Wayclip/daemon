@@ -1,24 +1,22 @@
-use crate::common::gst::{
-    GStreamer, caps::GStreamerCapsType, element::GStreamerElementType, pipeline::GStreamerPipeline,
+use std::fs::{self, create_dir_all};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gstreamer::event::Eos;
+use gstreamer::prelude::{
+    ElementExt, ElementExtManual, ObjectExt, PadExt, PadExtManual, PluginFeatureExtManual,
 };
-use gstreamer::{
-    ClockTime, PadProbeData, PadProbeReturn, PadProbeType,
-    event::Eos,
-    prelude::{ElementExt, ElementExtManual, ObjectExt, PadExt, PadExtManual},
+use gstreamer::{ClockTime, PadProbeData, PadProbeReturn, PadProbeType, Rank};
+use wayclip_core::app::clips::ffmpeg::{
+    DEFAULT_PREVIEW_CLIP_LENGTH, DEFAULT_PREVIEW_WIDTH, PreviewGenerator,
 };
-use gstreamer::{Rank, prelude::PluginFeatureExtManual};
-use std::{
-    fs::{self, create_dir_all},
-    path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
-use wayclip_core::{
-    app::clips::ffmpeg::{DEFAULT_PREVIEW_CLIP_LENGTH, DEFAULT_PREVIEW_WIDTH, PreviewGenerator},
-    models::error::WayclipError,
-};
+use wayclip_core::models::error::WayclipError;
+
+use crate::common::gst::GStreamer;
+use crate::common::gst::caps::GStreamerCapsType;
+use crate::common::gst::element::GStreamerElementType;
+use crate::common::gst::pipeline::GStreamerPipeline;
 
 pub struct PreviewManager;
 

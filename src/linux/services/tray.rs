@@ -1,9 +1,8 @@
-use ksni::MenuItem;
-use ksni::TrayMethods;
-use ksni::menu::StandardItem;
 use std::time::Duration;
-use sysinfo::Pid;
-use sysinfo::System;
+
+use ksni::menu::StandardItem;
+use ksni::{MenuItem, TrayMethods};
+use sysinfo::{Pid, System};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -19,10 +18,10 @@ static TRAY_LOGO_PNG: &[u8] = include_bytes!(concat!(
 ));
 
 #[derive(Clone)]
-pub struct TrayStats {
-    pub status: String,
-    pub cpu: String,
-    pub ram: String,
+struct TrayStats {
+    status: String,
+    cpu: String,
+    ram: String,
 }
 
 #[derive(Clone)]
@@ -97,7 +96,7 @@ impl ksni::Tray for Tray {
                 activate: Box::new(|_| {
                     tokio::spawn(async move {
                         if let Ok(mgr) = DaemonClient::new().await {
-                            let _ = mgr.restart_daemon().await;
+                            mgr.restart_daemon().await.ok();
                         }
                     });
                 }),
@@ -149,6 +148,7 @@ impl ksni::Tray for Tray {
     }
 }
 
+/// Manager responsible for creating and starting the tray
 pub struct TrayManager {
     config: TraySettings,
     cancel_token: CancellationToken,
@@ -156,6 +156,7 @@ pub struct TrayManager {
 }
 
 impl TrayManager {
+    /// Create a new manager
     pub fn new(config: TraySettings, cancel_token: CancellationToken) -> Self {
         Self {
             config,
@@ -164,8 +165,9 @@ impl TrayManager {
         }
     }
 
+    /// This starts the tray and creates a loop which polls data
     pub fn start(&mut self, command_sender: &mpsc::Sender<IpcCommand>) {
-        if !self.config.enabled || self.task_handle.is_some() {
+        if self.task_handle.is_some() {
             return;
         }
 
@@ -253,6 +255,7 @@ impl TrayManager {
         self.task_handle = Some(handle);
     }
 
+    /// Stops everything
     pub async fn stop(&mut self) {
         self.cancel_token.cancel();
         if let Some(mut handle) = self.task_handle.take() {

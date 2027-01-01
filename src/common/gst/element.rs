@@ -1,9 +1,11 @@
-use gstreamer::{
-    Element, ElementFactory, Structure,
-    glib::{self, value::ToValue},
-};
-use std::{borrow::Cow, path::PathBuf};
-use wayclip_core::{app::clips::ffmpeg::DEFAULT_PREVIEW_BITRATE, models::error::WayclipError};
+use std::borrow::Cow;
+use std::path::PathBuf;
+
+use gstreamer::glib::value::ToValue;
+use gstreamer::glib::{self};
+use gstreamer::{Element, ElementFactory, Structure};
+use wayclip_core::app::clips::ffmpeg::DEFAULT_PREVIEW_BITRATE;
+use wayclip_core::models::error::WayclipError;
 
 // --- Element Types ---
 

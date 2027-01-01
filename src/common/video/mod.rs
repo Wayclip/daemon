@@ -1,26 +1,19 @@
-use crate::common::{
-    gst::{
-        GStreamer,
-        app::{EncodedFrameInfo, GStreamerApp},
-        element::GStreamerElementType,
-        pipeline::GStreamerPipeline,
-    },
-    video::ring::data::SaveData,
-};
-use gstreamer::{
-    ClockTime,
-    glib::object::Cast,
-    prelude::{ElementExt, ElementExtManual, PadExt},
-};
+use std::fs::create_dir_all;
+use std::path::Path;
+
+use gstreamer::ClockTime;
+use gstreamer::glib::object::Cast;
+use gstreamer::prelude::{ElementExt, ElementExtManual, PadExt};
 use gstreamer_app::AppSrc;
-use std::{fs::create_dir_all, path::Path};
-use wayclip_core::{
-    models::error::WayclipError,
-    settings::{
-        output::VideoFormat,
-        recording::{AudioCodec, CodecType, VideoCodec},
-    },
-};
+use wayclip_core::models::error::WayclipError;
+use wayclip_core::settings::output::VideoFormat;
+use wayclip_core::settings::recording::{AudioCodec, CodecType, VideoCodec};
+
+use crate::common::gst::GStreamer;
+use crate::common::gst::app::{EncodedFrameInfo, GStreamerApp};
+use crate::common::gst::element::GStreamerElementType;
+use crate::common::gst::pipeline::GStreamerPipeline;
+use crate::common::video::ring::data::SaveData;
 
 // We limit the saving to be 120 seconds long...
 const DEFAULT_VIDEO_SAVE_TIMEOUT: u64 = 120;
@@ -100,7 +93,7 @@ impl DataStream {
 struct NullOnDrop(gstreamer::Pipeline);
 impl Drop for NullOnDrop {
     fn drop(&mut self) {
-        let _ = self.0.set_state(gstreamer::State::Null);
+        self.0.set_state(gstreamer::State::Null).ok();
     }
 }
 

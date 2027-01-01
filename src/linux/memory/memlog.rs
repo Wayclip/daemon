@@ -1,17 +1,17 @@
-use std::{
-    fmt::Display,
-    fs,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::fmt::Display;
+use std::fs;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
-use crate::common::{gst::guard::CaptureHealth, video::ring::RingBuffer};
+use crate::common::gst::guard::CaptureHealth;
+use crate::common::video::ring::RingBuffer;
 
 const LOG_INTERVAL: Duration = Duration::from_secs(15);
 const LOW_FLOW_STREAK: u32 = 2;
 
+/// Spawn continous memory logging
 pub fn spawn(ring: Arc<Mutex<RingBuffer>>, health: Arc<CaptureHealth>, target_fps: f64) {
     if !log::log_enabled!(log::Level::Debug) {
         return;

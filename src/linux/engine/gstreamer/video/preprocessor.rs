@@ -1,24 +1,19 @@
-use gstreamer::{Caps, Element};
 use std::sync::Arc;
-use wayclip_core::{
-    models::error::WayclipError,
-    settings::{
-        UserSettings,
-        recording::{CodecType, UploadMethod, VideoMemoryType},
-    },
-};
 
+use gstreamer::{Caps, Element};
+use wayclip_core::models::error::WayclipError;
+use wayclip_core::settings::UserSettings;
+use wayclip_core::settings::recording::{CodecType, UploadMethod, VideoMemoryType};
+
+use crate::common::gst::GStreamer;
+use crate::common::gst::caps::{GStreamerCapsType, VideoXRawFormat};
+use crate::common::gst::element::GStreamerElementType;
+use crate::common::gst::guard::{CaptureHealth, VideoBufferGuard};
 use crate::linux::engine::gstreamer::CaptureMode;
-use crate::{
-    common::gst::{
-        GStreamer,
-        caps::{GStreamerCapsType, VideoXRawFormat},
-        element::GStreamerElementType,
-        guard::{CaptureHealth, VideoBufferGuard},
-    },
-    linux::engine::gstreamer::video::nvidia::VideoNvidia,
-};
+use crate::linux::engine::gstreamer::video::nvidia::VideoNvidia;
 
+/// This factory uses the correct backend to build the slightly more complex pre-processing pipeline
+/// with alot of caps fiolters, upload methods and more
 pub struct VideoPreprocessFactory;
 
 impl VideoPreprocessFactory {
@@ -43,6 +38,7 @@ impl VideoPreprocessFactory {
         }
     }
 
+    /// Build the whole pipeline dependant on the CodecType
     pub fn build(
         pipewire_src: Element,
         video_queue: Element,

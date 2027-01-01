@@ -1,47 +1,46 @@
-use sd_notify::NotifyState;
-use std::{io::IsTerminal, process::exit, time::Duration};
-use tokio::{
-    signal::unix::{self, SignalKind},
-    sync::mpsc,
-    time::interval,
-};
-use tokio_util::sync::CancellationToken;
-use wayclip_core::{
-    models::{
-        daemon::{
-            DaemonStatus,
-            notifications::{NotificationEvent, NotificationManager},
-        },
-        error::WayclipError,
-    },
-    settings::UserSettings,
-};
+use std::io::IsTerminal;
+use std::process::exit;
+use std::time::Duration;
 
-use crate::{
-    common::gst::bus::CoreEvent,
-    linux::{
-        engine::{
-            DaemonEngine,
-            gstreamer::save::{SaveDone, SavePipelineFactory},
-        },
-        ipc::{DaemonIpc, commands::IpcCommand},
-        memory::memlog,
-        recovery::{Problem, Recovery},
-        services::DaemonServices,
-        session::CurrentSession,
-    },
-};
+use sd_notify::NotifyState;
+use tokio::signal::unix::{self, SignalKind};
+use tokio::sync::mpsc;
+use tokio::time::interval;
+use tokio_util::sync::CancellationToken;
+use wayclip_core::models::daemon::DaemonStatus;
+use wayclip_core::models::daemon::notifications::{NotificationEvent, NotificationManager};
+use wayclip_core::models::error::WayclipError;
+use wayclip_core::settings::UserSettings;
+
+use crate::common::gst::bus::CoreEvent;
+use crate::common::misc::session::CurrentSession;
+use crate::linux::engine::DaemonEngine;
+use crate::linux::engine::gstreamer::save::{SaveDone, SavePipelineFactory};
+use crate::linux::ipc::DaemonIpc;
+use crate::linux::ipc::commands::IpcCommand;
+use crate::linux::memory::memlog;
+use crate::linux::recovery::{Problem, Recovery};
+use crate::linux::services::DaemonServices;
 
 const STALL_LIMIT: Duration = Duration::from_secs(10);
 const STARTUP_STALL_LIMIT: Duration = Duration::from_secs(2);
 const STARTUP_WINDOW: Duration = Duration::from_secs(30);
 
+/// Engine module contains methods and structs which hold the logic for pulling and processing
+/// frames themselves
 pub mod engine;
+/// Env module pulls all the env variables at startup, and holds them in a hashmap to be later
+/// pulled.
+pub mod env;
+/// IPC module stores logic required for inter-process communication. Has types for commands,
+/// senders, and more
 pub mod ipc;
+/// Memory module holds various MiMalloc tricks we do to preserve RAM usage, as well as debug logs
 pub mod memory;
+/// A recovery module, responsible for scheduling and running recoveries
 pub mod recovery;
+/// Services modules. 'Additional' modules and integrations into the daemon that are not critical
 pub mod services;
-pub mod session;
 
 /// The DaemonCore will act as the central orchistrator for the whole of daemon
 pub struct DaemonCore {
@@ -70,6 +69,7 @@ pub struct DaemonCore {
 }
 
 impl DaemonCore {
+    /// Method to initialise a new DaemonCore instance. Does not start it, only acts as a blueprint
     pub fn new() -> Result<Self, WayclipError> {
         // Since the daemon will be standalone, this will be the 'entrypoint', meaning we will have
         // to pull fresh settings, set locale & more
@@ -217,22 +217,22 @@ impl DaemonCore {
                         Ok(name) => {
                             // TODO: Automatic Uploads
                             self.current_session.new_clip(name.to_owned(), None);
-                            let _ = self.services.saving(self.current_session.clone());
-                            let _ = NotificationManager::send_event(
+                            self.services.saving(self.current_session.clone()).ok();
+                            NotificationManager::send_event(
                                 NotificationEvent::SaveSuccess,
                                 &self.current_session.user_settings.notification,
                                 name.to_owned(),
-                            );
+                            ).ok();
                         }
                         Err(e) => {
-                            let _ = NotificationManager::send_event(
+                            NotificationManager::send_event(
                                 NotificationEvent::SaveError,
                                 &self.current_session.user_settings.notification,
                                 e.to_string(),
-                            );
+                            ).ok();
                         }
                     }
-                    let _ = responder.send(result);
+                    responder.send(result).ok();
                 }
 
                 _ = tick.tick() => {
@@ -241,7 +241,7 @@ impl DaemonCore {
                     }
                     if self.status == DaemonStatus::Active {
                         if self.recovery.pending() {
-                            self.run_due_recovery().await;
+                            self.run_pending_recovery().await;
                         } else if self.engine.get_health().has_failed() {
                             self.recovery.schedule(Problem::Failed);
                         } else if self.engine.is_stalled(self.stall_limit()) {
@@ -272,7 +272,7 @@ impl DaemonCore {
                 if let Err(e) = &res {
                     log::error!("shutdown error: {e}");
                 }
-                let _ = responder.send(res);
+                responder.send(res).ok();
                 tokio::time::sleep(Duration::from_millis(150)).await;
                 exit(0);
             }
@@ -281,7 +281,9 @@ impl DaemonCore {
                 responder,
             } => {
                 if self.status == DaemonStatus::Saving {
-                    let _ = responder.send(Err(WayclipError::Validation("Already saving".into())));
+                    responder
+                        .send(Err(WayclipError::Validation("Already saving".into())))
+                        .ok();
                     return Ok(());
                 }
                 self.update_status(DaemonStatus::Saving)?;
@@ -302,7 +304,7 @@ impl DaemonCore {
                     if let Err(mpsc::error::SendError(done)) =
                         sender.send(SaveDone { result, responder }).await
                     {
-                        let _ = done.responder.send(done.result);
+                        done.responder.send(done.result).ok();
                     }
                 });
             }

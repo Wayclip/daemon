@@ -1,22 +1,20 @@
 use gstreamer::Element;
-use wayclip_core::{models::error::WayclipError, settings::recording::VideoCodec};
+use wayclip_core::models::error::WayclipError;
+use wayclip_core::settings::recording::VideoCodec;
 
-use crate::{
-    common::gst::{
-        GStreamer,
-        caps::GStreamerCapsType,
-        element::{
-            GStreamerElement, GStreamerElementProperty, GStreamerElementPropertyValue,
-            GStreamerElementType,
-        },
-    },
-    linux::engine::gstreamer::DEFAULT_CONFIG_INTERVAL,
+use crate::common::gst::GStreamer;
+use crate::common::gst::caps::GStreamerCapsType;
+use crate::common::gst::element::{
+    GStreamerElement, GStreamerElementProperty, GStreamerElementPropertyValue, GStreamerElementType,
 };
+use crate::linux::engine::gstreamer::{DEFAULT_CONFIG_INTERVAL, ParserFilter};
 
+/// Factory which creates the elements
 pub struct VideoParserFactory;
 
 impl VideoParserFactory {
-    pub fn build(codec: &VideoCodec) -> Result<(Element, Option<Element>), WayclipError> {
+    /// This will build using the VideoCodec to select the correct parser
+    pub fn build(codec: &VideoCodec) -> Result<ParserFilter, WayclipError> {
         match codec {
             VideoCodec::H264(_) => Self::build_annex_b_parser(codec, GStreamerCapsType::VideoXH264),
             VideoCodec::H265(_) => Self::build_annex_b_parser(codec, GStreamerCapsType::VideoXH265),

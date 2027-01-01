@@ -1,12 +1,10 @@
-use crate::{
-    common::misc::discord::custom::CustomDiscordPresenceManager,
-    linux::session::{CurrentSession, LastClipInfo, UserSessionInfo},
-};
-use discord_rich_presence::{
-    DiscordIpc, DiscordIpcClient,
-    activity::{Activity, ActivityType, Assets, Button, Timestamps},
-};
 use std::sync::mpsc;
+
+use discord_rich_presence::activity::{Activity, ActivityType, Assets, Button, Timestamps};
+use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
+
+use crate::common::misc::discord::custom::CustomDiscordPresenceManager;
+use crate::common::misc::session::{CurrentSession, LastClipInfo, UserSessionInfo};
 
 pub mod custom;
 
@@ -183,6 +181,7 @@ impl DiscordPresenceManager {
                                 custom_config.get_activity(&current_session)
                             }
                         },
+                        // TODO: Make this in future have a link to the clip itself?
                         PresenceCommand::SavingEvent { current_session } => match state_clone {
                             DiscordPresenceState::Default => {
                                 let mut activity = Activity::new()
@@ -225,7 +224,7 @@ impl DiscordPresenceManager {
                 }
 
                 if let Some(mut c) = client.take() {
-                    let _ = c.close();
+                    c.close().ok();
                 }
             })
             .expect("spawn discord thread");
@@ -234,14 +233,14 @@ impl DiscordPresenceManager {
     }
 
     pub fn set_recording(&self, current_session: CurrentSession) {
-        let _ = self
-            .tx
-            .send(PresenceCommand::RecordingEvent { current_session });
+        self.tx
+            .send(PresenceCommand::RecordingEvent { current_session })
+            .ok();
     }
 
     pub fn set_saving(&self, current_session: CurrentSession) {
-        let _ = self
-            .tx
-            .send(PresenceCommand::SavingEvent { current_session });
+        self.tx
+            .send(PresenceCommand::SavingEvent { current_session })
+            .ok();
     }
 }

@@ -1,9 +1,8 @@
+use std::alloc::{GlobalAlloc, Layout, System, handle_alloc_error};
+use std::ptr::{self, NonNull};
+use std::slice;
+
 use gstreamer::{Caps, ClockTime, StructureRef};
-use std::{
-    alloc::{GlobalAlloc, Layout, System, handle_alloc_error},
-    ptr::{self, NonNull},
-    slice,
-};
 use strum_macros::Display;
 use wayclip_core::models::error::WayclipError;
 

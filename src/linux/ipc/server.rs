@@ -1,10 +1,10 @@
+use std::time::Duration;
+
+use tokio::sync::{mpsc, oneshot};
+use zbus::{fdo, interface};
+
 use crate::linux::DaemonStatus;
 use crate::linux::ipc::commands::IpcCommand;
-use std::time::Duration;
-use tokio::sync::mpsc;
-use tokio::sync::oneshot;
-use zbus::fdo;
-use zbus::interface;
 
 const STATUS_TIMEOUT: Duration = Duration::from_secs(10);
 const SAVE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -30,6 +30,7 @@ async fn await_reply<T>(
 /// each command, we have a responder, which is the sender for the channle we just created. This
 /// way, the other side can communicate directly with this module
 pub struct DaemonServer {
+    /// The actual sender that handles IpcCommand's
     pub command_sender: mpsc::Sender<IpcCommand>,
 }
 

@@ -1,13 +1,12 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+use gstreamer::prelude::*;
 use gstreamer::{
     self as gst, BufferFlags, Element, EventView, PadProbeData, PadProbeReturn, PadProbeType,
-    prelude::*,
 };
 use gstreamer_video::{self as gst_video, VideoFormat, VideoInfoDmaDrm};
 use parking_lot::Mutex;
-use std::sync::{
-    Arc,
-    atomic::{AtomicU32, AtomicU64, Ordering},
-};
 
 // TODO: possibly move this up into the config?
 const FAILED_AFTER_CONSECUTIVE_DROPS: u32 = 20;

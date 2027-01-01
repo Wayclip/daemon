@@ -1,8 +1,8 @@
-use gstreamer::{
-    Caps, Fraction,
-    glib::{self, value::ToSendValue},
-};
 use std::borrow::Cow;
+
+use gstreamer::glib::value::ToSendValue;
+use gstreamer::glib::{self};
+use gstreamer::{Caps, Fraction};
 use strum_macros::Display;
 use wayclip_core::settings::recording::VideoMemoryType;
 

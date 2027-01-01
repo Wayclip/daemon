@@ -1,31 +1,32 @@
-use ashpd::{
-    desktop::{
-        CreateSessionOptions, PersistMode, Session,
-        screencast::{
-            CursorMode, OpenPipeWireRemoteOptions, Screencast, SelectSourcesOptions, SourceType,
-            StartCastOptions,
-        },
-    },
-    enumflags2::BitFlags,
+use std::fs::{create_dir_all, read_to_string};
+use std::io::Write;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::fs::OpenOptionsExt;
+
+use ashpd::desktop::screencast::{
+    CursorMode, OpenPipeWireRemoteOptions, Screencast, SelectSourcesOptions, SourceType,
+    StartCastOptions,
 };
-use std::{
-    fs::{create_dir_all, read_to_string},
-    os::fd::{AsRawFd, OwnedFd},
-};
-use std::{io::Write, os::unix::fs::OpenOptionsExt};
-use wayclip_core::models::{daemon::pipewire::PipewireManager, error::WayclipError};
+use ashpd::desktop::{CreateSessionOptions, PersistMode, Session};
+use ashpd::enumflags2::BitFlags;
+use wayclip_core::models::daemon::pipewire::PipewireManager;
+use wayclip_core::models::error::WayclipError;
 
 const DEFAULT_SOURCE_TYPE: SourceType = SourceType::Monitor;
 const DEFAULT_RESTORE_TOKEN_PATH: &str = "wayclip/restore_token";
 const DEFAULT_CURSOR_MODE: CursorMode = CursorMode::Hidden;
 const DEFAULT_PERSIST_MODE: PersistMode = PersistMode::ExplicitlyRevoked;
 
-// We use ashpd to capute the screen, however, the input is provided by pipewire anyway
+/// We use ashpd to capute the screen, however, the input is provided by pipewire anyway
 pub struct DaemonEnginePipewire {
+    /// PipeWire manager is able to communicate with pipewire, providing information about all
+    /// devices and streams
     pub manager: PipewireManager,
+    /// Contains all the information about the current stream
     pub connection_data: DaemonEngineConnectionData,
 }
 
+/// This struct contains all data captured by the stream, such as proxy, session, fd and node_id
 #[derive(Default)]
 pub struct DaemonEngineConnectionData {
     proxy: Option<Screencast>,
@@ -51,6 +52,7 @@ impl DaemonEngineConnectionData {
 }
 
 impl DaemonEnginePipewire {
+    /// Creates a new PipeWire engine struct
     pub fn new() -> Result<Self, WayclipError> {
         Ok(Self {
             // We initialise the pipewire manager, so that we can have constant access to it
@@ -62,21 +64,23 @@ impl DaemonEnginePipewire {
         })
     }
 
+    /// Drios and stops all the streams and connections with pipewire
     pub async fn stop(&mut self) -> Result<(), WayclipError> {
         self.connection_data.node_id = None;
         self.connection_data.file_descriptor = None;
         self.connection_data.proxy = None;
 
-        if let Some(session) = self.connection_data.session.take() {
-            if let Err(e) = session.close().await {
-                log::warn!("portal session close: {e}");
-            }
+        if let Some(session) = self.connection_data.session.take()
+            && let Err(e) = session.close().await
+        {
+            log::warn!("portal session close: {e}");
         }
 
         Ok(())
     }
 
-    // Our main entry point to setup screencast
+    /// Our main entry point to setup screencast. Uses a restore_token (if exists), sets up proxy,
+    /// session and tries to acquire sources from the user.
     pub async fn setup_screncast(&mut self) -> Result<(), WayclipError> {
         // Attempt to load an existing token from ~/.local/state
         let existing_token = self.load_restore_token()?;

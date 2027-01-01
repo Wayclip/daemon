@@ -1,8 +1,14 @@
 mod driver_pages;
+/// This module provides the methods and structs required for debug logs of memory and more
 pub mod memlog;
 
-use std::{fs, time::Duration};
-use wayclip_core::settings::{UserSettings, recording::CodecType};
+use std::fs;
+use std::time::Duration;
+
+use wayclip_core::settings::UserSettings;
+use wayclip_core::settings::recording::CodecType;
+
+use crate::linux::env::{VARIABLES, Vars};
 
 const TRIM_INTERVAL: Duration = Duration::from_secs(30);
 const PR_SET_THP_DISABLE: i32 = 41;
@@ -11,6 +17,7 @@ const EGL_VENDOR_DIRS: [&str; 2] = ["/usr/share/glvnd/egl_vendor.d", "/etc/glvnd
 const MI_OPTION_PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
 const MI_OPTION_ARENA_PURGE_MULT: libmimalloc_sys::mi_option_t = 24;
 
+/// Initialises MiMalloc options and weird things
 pub fn init() {
     unsafe {
         libc::prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0);
@@ -19,9 +26,8 @@ pub fn init() {
     }
 
     if !allocator_is_mimalloc() {
-        log::error!(
-            "mimalloc is linked but is NOT the global allocator; \
-             memory trimming cannot return mimalloc memory to the OS"
+        log::warn!(
+            "MiMalloc is linked but is NOT the global allocator. Memory trimming cannot return MiMalloc memory back the OS"
         );
     }
 
@@ -40,7 +46,10 @@ fn restrict_egl_vendors_for_nvidia() {
     if settings.recording.video.codec.get_backend() != &CodecType::NVIDIA {
         return;
     }
-    if std::env::var_os("__EGL_VENDOR_LIBRARY_FILENAMES").is_some() {
+    if VARIABLES
+        .get(&Vars::VendorLibraryFilenames)
+        .is_some_and(|v| v.is_some())
+    {
         return;
     }
 
@@ -63,10 +72,11 @@ fn restrict_egl_vendors_for_nvidia() {
     };
 
     unsafe {
-        std::env::set_var("__EGL_VENDOR_LIBRARY_FILENAMES", path);
+        std::env::set_var(Vars::VendorLibraryFilenames.to_string(), path);
     }
 }
 
+/// Releases unused heap memory back to the OS
 pub fn trim() {
     unsafe {
         libmimalloc_sys::mi_collect(true);
@@ -74,6 +84,7 @@ pub fn trim() {
     }
 }
 
+/// Periodically trims memory in a background loop
 pub async fn run_trim() {
     trim_in_background(false).await;
     loop {
@@ -82,6 +93,7 @@ pub async fn run_trim() {
     }
 }
 
+/// Offloads memory and driver-page trimming to a blocking thread.
 async fn trim_in_background(with_driver_pages: bool) {
     if let Err(e) = tokio::task::spawn_blocking(move || {
         if with_driver_pages {

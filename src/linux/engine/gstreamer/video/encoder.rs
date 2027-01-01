@@ -1,19 +1,17 @@
 use gstreamer::Element;
-use wayclip_core::{
-    models::error::WayclipError,
-    settings::{
-        UserSettings,
-        recording::{CodecType, VideoCodec},
-    },
-};
+use wayclip_core::models::error::WayclipError;
+use wayclip_core::settings::UserSettings;
+use wayclip_core::settings::recording::{CodecType, VideoCodec};
 
 use crate::common::gst::element::{
     GStreamerElement, GStreamerElementProperty, GStreamerElementPropertyValue,
 };
 
+/// Factory that builds  encoderrs based on selected backend
 pub struct VideoEncoderFactory;
 
 impl VideoEncoderFactory {
+    /// Builds using user settings and CodecType's
     pub fn build_encoder(user_settings: &UserSettings) -> Result<Element, WayclipError> {
         let codec = &user_settings.recording.video.codec;
         let bitrate = user_settings.recording.video.bitrate_kbps.0;
@@ -81,7 +79,7 @@ impl VideoEncoderFactory {
             .map(|n| n.get() as u32)
             .unwrap_or(4)
             / 2)
-            .max(2);
+        .max(2);
 
         let properties = match codec {
             VideoCodec::H264(_) => vec![

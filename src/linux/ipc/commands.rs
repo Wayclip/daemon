@@ -1,4 +1,3 @@
-use crate::linux::{DaemonStatus, services::keybinds::desktop::DesktopEnvironmentType};
 use strum_macros::EnumDiscriminants;
 use tokio::sync::oneshot;
 use wayclip_core::models::daemon::{
@@ -6,12 +5,17 @@ use wayclip_core::models::daemon::{
 };
 use wayclip_core::models::error::WayclipError;
 
+use crate::linux::DaemonStatus;
+use crate::linux::services::keybinds::desktop::DesktopEnvironmentType;
+
 /// Instead of holding a direct reference of the Daemon, we will just manage IpcCommand
 /// Additionally, we use Discriminants from strum to extract the command 'kind' itself, which allows
 /// us to put use it elsewhere without arguments.
 #[derive(EnumDiscriminants)]
 #[strum_discriminants(name(IpcCommandKind))]
 #[strum_discriminants(derive(Hash, strum_macros::Display))]
+#[strum_discriminants(allow(missing_docs))]
+#[allow(missing_docs)]
 pub enum IpcCommand {
     GetStatus {
         responder: oneshot::Sender<DaemonStatus>,
@@ -26,6 +30,7 @@ pub enum IpcCommand {
 }
 
 impl IpcCommandKind {
+    /// Gives back the required dbus call for the IpcCommandKind, requiring a desktop env
     pub fn get_dbus_call(&self, desktop: &DesktopEnvironmentType) -> String {
         match desktop {
             DesktopEnvironmentType::Kde | DesktopEnvironmentType::Gnome => format!(

@@ -1,26 +1,24 @@
-use gstreamer::ClockTime;
-use gstreamer::Element;
-use gstreamer::{State, glib::object::Cast};
-use gstreamer_app::AppSinkCallbacks;
-use parking_lot::Mutex;
 use std::sync::Arc;
 use std::time::Instant;
+
+use gstreamer::glib::object::Cast;
+use gstreamer::{ClockTime, Element, State};
+use gstreamer_app::AppSinkCallbacks;
+use parking_lot::Mutex;
 use wayclip_core::models::daemon::pipewire::PipewireManager;
 use wayclip_core::models::error::WayclipError;
 use wayclip_core::settings::UserSettings;
-use wayclip_core::settings::recording::CaptureMode;
+use wayclip_core::settings::recording::{CaptureMode, CodecType};
 
 use crate::common::gst::app::GStreamerApp;
 use crate::common::gst::guard::CaptureHealth;
-use crate::common::video::ring::{
-    RingBuffer,
-    data::{ContentType, EncodedFrame},
-};
+use crate::common::gst::pipeline::GStreamerPipeline;
+use crate::common::video::ring::RingBuffer;
+use crate::common::video::ring::data::{ContentType, EncodedFrame};
 use crate::linux::engine::gstreamer::audio::AudioBranchBuilder;
 use crate::linux::engine::gstreamer::audio::device::AudioDeviceFactory;
 use crate::linux::engine::gstreamer::video::VideoBranchBuilder;
 use crate::linux::engine::pipewire::DaemonEngineConnectionData;
-use wayclip_core::settings::recording::CodecType;
 
 const DEFAULT_CONFIG_INTERVAL: i32 = 1;
 const DEFAULT_GST_LEAKY_DOWNSTREAM: &str = "2";
@@ -28,20 +26,24 @@ const DEFAULT_MAX_SIZE_BUFFER: u32 = 2;
 const DEFAULT_MAX_SIZE_BYTES: u32 = 0;
 const DEFAULT_MAX_SIZE_TIME_NS: u64 = 0;
 
+/// Handles pipelines about audio
 pub mod audio;
+/// Saving functionality
 pub mod save;
+/// Handles video pipelines
 pub mod video;
 
-use crate::common::gst::pipeline::GStreamerPipeline;
-
+/// This type contains the parser and filter elements. The filter might be None
 pub type ParserFilter = (gstreamer::Element, Option<gstreamer::Element>);
 
-// GStreamer related actions
+/// GStreamer related pipelines and methods
 pub struct DaemonEngineGStreamer {
+    /// The main gstreamer pipeline
     pub pipeline: GStreamerPipeline,
 }
 
 impl DaemonEngineGStreamer {
+    /// Creates a new pipeline
     pub fn new() -> Result<Self, WayclipError> {
         // The GStreamerPipeline will already initialise gstreamer::init(), so we can safely call to
         // get the GLDisplayEGL
@@ -49,12 +51,13 @@ impl DaemonEngineGStreamer {
         Ok(Self { pipeline: pipeline })
     }
 
+    /// Setting state to Null already tears down the whole pipeline
     pub fn stop(&mut self) -> Result<(), WayclipError> {
-        // Setting state to Null already tears down the whole pipeline
         self.pipeline.set_state(State::Null)?;
         Ok(())
     }
 
+    /// This method sets up both video and audio pipeelines, as well as binding a gl display
     pub fn setup_gstreamer(
         &mut self,
         user_settings: &UserSettings,
@@ -63,12 +66,7 @@ impl DaemonEngineGStreamer {
         ring: Arc<Mutex<RingBuffer>>,
         health: Arc<CaptureHealth>,
     ) -> Result<(), WayclipError> {
-        if matches!(
-            user_settings.recording.video.codec.get_backend(),
-            CodecType::NVIDIA
-        )
-        //&& !VideoNvidia::nvidia_cuda_enabled(&user_settings.recording.video.codec)
-        {
+        if user_settings.recording.video.codec.get_backend() == &CodecType::NVIDIA {
             let gl_display =
                 gstreamer_gl_egl::GLDisplayEGL::new()?.upcast::<gstreamer_gl::GLDisplay>();
             self.pipeline.bind_gl_display(&gl_display)?;
@@ -80,6 +78,7 @@ impl DaemonEngineGStreamer {
         Ok(())
     }
 
+    /// After setting up the pipeline, we can start it by setting clock to Zero and playing it
     pub async fn start(&mut self) -> Result<(), WayclipError> {
         self.pipeline.set_initial_time(ClockTime::ZERO)?;
 

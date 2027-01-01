@@ -1,15 +1,16 @@
 use wayclip_core::settings::recording::{UploadMethod, VideoCodec};
 
+/// Nvidia specific methods, which is quite small and actually quite redundant?
 pub struct VideoNvidia;
 
 impl VideoNvidia {
-    // Check if current system has cuda/gl supported.
-    // we need to check this at start if user has nvidia + sysmem
-    // TODO: Fix error types
+    /// Check if current system has cuda/gl supported.
+    /// we need to check this at start if user has nvidia + sysmem
     pub fn is_upload_method_supported(
         codec: &VideoCodec,
         upload_method: &UploadMethod,
     ) -> Result<(), String> {
+        // TODO: Fix error types
         if upload_method == &UploadMethod::Direct {
             return Err(format!("invalid upload method"));
         }

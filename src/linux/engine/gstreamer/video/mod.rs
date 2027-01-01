@@ -1,7 +1,12 @@
-use gstreamer::Element;
 use std::sync::Arc;
-use wayclip_core::{models::error::WayclipError, settings::UserSettings};
 
+use gstreamer::Element;
+use wayclip_core::models::error::WayclipError;
+use wayclip_core::settings::UserSettings;
+
+use crate::common::gst::GStreamer;
+use crate::common::gst::app::DEFAULT_APPSRC_DO_TIMESTAMP;
+use crate::common::gst::element::GStreamerElementType;
 use crate::common::gst::guard::CaptureHealth;
 use crate::linux::engine::gstreamer::video::encoder::VideoEncoderFactory;
 use crate::linux::engine::gstreamer::video::parser::VideoParserFactory;
@@ -10,16 +15,18 @@ use crate::linux::engine::gstreamer::{
     DEFAULT_GST_LEAKY_DOWNSTREAM, DEFAULT_MAX_SIZE_BUFFER, DEFAULT_MAX_SIZE_BYTES,
     DEFAULT_MAX_SIZE_TIME_NS,
 };
-use crate::{
-    common::gst::{GStreamer, app::DEFAULT_APPSRC_DO_TIMESTAMP, element::GStreamerElementType},
-    linux::engine::pipewire::DaemonEngineConnectionData,
-};
+use crate::linux::engine::pipewire::DaemonEngineConnectionData;
 
+/// Handles all encoding
 pub mod encoder;
+/// Nvidia specific methods
 pub mod nvidia;
+/// Parsing options
 pub mod parser;
+/// Pre-processing selections
 pub mod preprocessor;
 
+/// This struct will handle and hold references and copies of other data
 pub struct VideoBranchBuilder<'a> {
     user_settings: &'a UserSettings,
     connection_data: &'a DaemonEngineConnectionData,
@@ -27,6 +34,7 @@ pub struct VideoBranchBuilder<'a> {
 }
 
 impl<'a> VideoBranchBuilder<'a> {
+    /// Creates a new struct
     pub fn new(
         user_settings: &'a UserSettings,
         connection_data: &'a DaemonEngineConnectionData,
@@ -39,10 +47,11 @@ impl<'a> VideoBranchBuilder<'a> {
         }
     }
 
-    // SysMem + Software -> RAM + x264env
-    // SysMem + NVIDIA -> RAM + (UploadMethod) + nvh264enc (if UploadMethod not available -> error)
-    // DMABuf + Software -> We should possibly restrict?
-    // DMABuf + NVIDIA -> GPU + nvh264enc
+    // SysMem + Software + UploadMethod -> RAM + x264env
+    // SysMem + NVIDIA + UploadMethod -> RAM + nvh264enc
+    // DMABuf + Software + X -> not acceptable
+    // DMABuf + NVIDIA + Gl -> GPU + nvh264enc
+    /// Builds the full video pipeline
     pub fn build(self) -> Result<Vec<Element>, WayclipError> {
         let (file_descriptor, node_id) = self.connection_data.extract_data()?;
 
@@ -51,9 +60,6 @@ impl<'a> VideoBranchBuilder<'a> {
             fd: file_descriptor,
             path: node_id.into(),
             keepalive_ms: 1000 / self.user_settings.recording.video.fps.0.max(1) as i32,
-            // PipeWire already delivers CPU-mappable shared-memory buffers for
-            // SysMemory captures. Copying every frame in pipewiresrc is
-            // redundant; downstream elements only read the frame and release it.
             always_copy: false,
         })?;
 

@@ -1,9 +1,9 @@
-use crate::common::gst::{caps::GStreamerCapsType, element::GStreamerElementType};
-use gstreamer::{
-    Caps, Element, Pad,
-    prelude::{ElementExt, ElementExtManual, GstObjectExt, PadExt},
-};
+use gstreamer::prelude::{ElementExt, ElementExtManual, GstObjectExt, PadExt};
+use gstreamer::{Caps, Element, Pad};
 use wayclip_core::models::error::WayclipError;
+
+use crate::common::gst::caps::GStreamerCapsType;
+use crate::common::gst::element::GStreamerElementType;
 
 pub mod app;
 pub mod bus;

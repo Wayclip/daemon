@@ -1,8 +1,10 @@
-use crate::common::video::ring::data::{EncodedFrame, SaveData};
-use gstreamer::ClockTime;
 use std::collections::VecDeque;
 use std::time::Instant;
+
+use gstreamer::ClockTime;
 use wayclip_core::models::error::WayclipError;
+
+use crate::common::video::ring::data::{EncodedFrame, SaveData};
 
 pub mod data;
 
@@ -365,8 +367,6 @@ impl RingBuffer {
         self.audio_resync_reference = None;
         self.total_buffer_bytes = 0;
     }
-
-
 
     fn reset(&mut self) {
         self.video_frames.clear();
